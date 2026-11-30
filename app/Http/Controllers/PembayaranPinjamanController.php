@@ -35,18 +35,45 @@ class PembayaranPinjamanController extends Controller
         ]);
     }
 
-    public function create(KelompokTani $kelompok): View
+    public function create(Request $request, KelompokTani $kelompok): View
     {
+        $tanggal = $this->tanggalTagihan($request);
         $layanan = new SetoranPinjaman($kelompok);
 
         return view('pinjaman.bayar', [
             'kelompok' => $kelompok,
-            'tagihan' => $layanan->tagihan(),
-            'belumDicairkan' => $layanan->belumDicairkan(),
-            'totalSisaPokok' => $layanan->totalSisaPokok(),
-            'totalBunga' => $layanan->totalBungaTerhutang(),
-            'totalPelunasan' => $layanan->totalPelunasan(),
+            'tanggal' => $tanggal,
+            'adaSetoranSesudah' => $layanan->adaSetoranSesudah($tanggal),
+            'tagihan' => $layanan->tagihan($tanggal),
+            'belumDicairkan' => $layanan->belumDicairkan($tanggal),
+            'totalSisaPokok' => $layanan->totalSisaPokok($tanggal),
+            'totalBunga' => $layanan->totalBungaTerhutang($tanggal),
+            'totalPelunasan' => $layanan->totalPelunasan($tanggal),
         ]);
+    }
+
+    /**
+     * Tanggal acuan bunga di halaman bayar: tanggal dari form yang gagal
+     * disimpan, lalu ?tanggal= saat tanggal diganti, lalu hari ini.
+     * Tanggal tidak valid diabaikan supaya halaman tetap terbuka.
+     */
+    private function tanggalTagihan(Request $request): Carbon
+    {
+        $masukan = $request->old('tanggal', $request->query('tanggal'));
+
+        if (is_string($masukan) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $masukan)) {
+            try {
+                $tanggal = Carbon::createFromFormat('!Y-m-d', $masukan);
+
+                if ($tanggal !== false && $tanggal->format('Y-m-d') === $masukan && $tanggal->year >= 2000) {
+                    return $tanggal->startOfDay();
+                }
+            } catch (\Throwable) {
+                // Jatuh ke hari ini.
+            }
+        }
+
+        return Carbon::today();
     }
 
     public function store(Request $request, KelompokTani $kelompok): RedirectResponse

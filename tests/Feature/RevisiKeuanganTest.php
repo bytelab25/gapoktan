@@ -792,6 +792,27 @@ class RevisiKeuanganTest extends TestCase
             ->assertSee('Lunas');
     }
 
+    public function test_halaman_bayar_menghitung_bunga_per_tanggal_pilihan(): void
+    {
+        $pinjaman = $this->pinjaman();
+        $this->actingAs($this->pengguna());
+
+        // Hari ini 8 Okt 2026: dua bulan bunga sejak pencairan 8 Agu 2026.
+        $this->get(route('pembayaran.create', $pinjaman->kelompok_tani_id))->assertOk()
+            ->assertSee(rupiah(40000))->assertSee('2% × 2 bulan')->assertDontSee('Bukan hari ini');
+
+        $this->get(route('pembayaran.create', [$pinjaman->kelompok_tani_id, 'tanggal' => '2026-12-08', 'jumlah' => 85000]))
+            ->assertOk()
+            ->assertSee(rupiah(80000))->assertSee('2% × 4 bulan')
+            ->assertSee('08 Desember 2026')->assertSee('Bukan hari ini')
+            ->assertSee("tanggal: '2026-12-08'", false)
+            ->assertSee('jumlah: 85000', false);
+
+        // Tanggal tidak valid kembali ke hari ini.
+        $this->get(route('pembayaran.create', [$pinjaman->kelompok_tani_id, 'tanggal' => '2026-02-31']))
+            ->assertOk()->assertSee('2% × 2 bulan');
+    }
+
     private function pengguna(string $role = User::ROLE_SEKRETARIS): User
     {
         return User::factory()->create(['username' => Str::uuid()->toString(), 'role' => $role]);
