@@ -7,9 +7,11 @@ use App\Models\LogAktivitas;
 use App\Models\Pengaturan;
 use App\Models\Pinjaman;
 use App\Services\PencairanPinjaman;
+use App\Services\SetoranPinjaman;
+use App\Support\PenjagaSaldo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -17,21 +19,90 @@ use Illuminate\View\View;
 
 class PinjamanController extends Controller
 {
+    /**
+     * Daftar dibuat per kelompok tani, bukan per transaksi: setiap kelompok
+     * yang pernah meminjam tampil satu baris, termasuk yang sudah lunas.
+     */
     public function index(Request $request): View
     {
-        $pinjaman = Pinjaman::query()
-            ->with(['kelompokTani', 'pembayaran'])
-            ->when($request->string('status')->trim()->value(), fn ($query, $status) => $query->where('status', $status))
-            ->when($request->integer('kelompok'), fn ($query, $id) => $query->where('kelompok_tani_id', $id))
-            ->latest('tanggal_transaksi')
-            ->latest('id')
-            ->paginate($request->integer('per_halaman', 10))
-            ->withQueryString();
+        $status = $request->string('status')->trim()->value();
+        $cari = $request->string('cari')->trim()->value();
+        $perHalaman = $request->integer('per_halaman', 10) ?: 10;
+
+        $daftar = KelompokTani::query()
+            ->whereHas('pinjaman')
+            ->with('pinjaman.pembayaran')
+            ->when($cari, fn ($query) => $query->where('nama_kelompok', 'like', "%{$cari}%"))
+            ->orderBy('nama_kelompok')
+            ->get()
+            ->when($status, fn ($daftar) => $daftar->filter(fn (KelompokTani $kelompok) => $kelompok->status_pinjaman === $status))
+            ->values();
+
+        $halaman = LengthAwarePaginator::resolveCurrentPage();
 
         return view('pinjaman.index', [
-            'daftarPinjaman' => $pinjaman,
-            'daftarKelompok' => KelompokTani::orderBy('nama_kelompok')->get(),
+            'daftarKelompok' => (new LengthAwarePaginator(
+                $daftar->forPage($halaman, $perHalaman)->values(),
+                $daftar->count(),
+                $perHalaman,
+                $halaman,
+                ['path' => $request->url(), 'query' => $request->query()],
+            )),
             'totalPokok' => Pinjaman::sum('jumlah_pinjaman'),
+            'totalSisaPokok' => Pinjaman::with('pembayaran')->where('status', '!=', Pinjaman::STATUS_LUNAS)
+                ->get()->sum(fn (Pinjaman $pinjaman) => $pinjaman->sisa_pokok),
+        ]);
+    }
+
+    /**
+     * Detail pinjaman satu kelompok: semua pinjaman dan setorannya dalam
+     * satu daftar transaksi.
+     */
+    public function kelompok(Request $request, KelompokTani $kelompok): View
+    {
+        $kelompok->load(['pinjaman' => fn ($query) => $query->with('pembayaran')->orderBy('tanggal_transaksi')->orderBy('id')]);
+        $jenis = $request->string('jenis')->trim()->value();
+
+        $pinjaman = $kelompok->pinjaman->map(fn (Pinjaman $pinjaman) => [
+            'jenis' => 'pinjaman',
+            'tanggal' => $pinjaman->tanggal_transaksi,
+            'urutan' => $pinjaman->created_at,
+            'kode' => $pinjaman->kode,
+            'deskripsi' => $pinjaman->deskripsi,
+            'jumlah' => (float) $pinjaman->jumlah_pinjaman,
+            'pinjaman' => $pinjaman,
+        ]);
+
+        $setoran = $kelompok->pinjaman
+            ->flatMap(fn (Pinjaman $pinjaman) => $pinjaman->pembayaran->each->setRelation('pinjaman', $pinjaman))
+            ->groupBy(fn ($baris) => $baris->kode_setoran ?? $baris->kode)
+            ->map(fn ($grup, $kode) => [
+                'jenis' => 'setoran',
+                'tanggal' => $grup->first()->tanggal,
+                'urutan' => $grup->min('created_at'),
+                'kode' => $kode,
+                'deskripsi' => $grup->first()->deskripsi,
+                'jumlah' => (float) $grup->sum('total_bayar'),
+                'bunga' => (float) $grup->sum('bunga_nominal'),
+                'pokok' => (float) $grup->sum('bayar_pokok'),
+                'baris' => $grup->sortBy('id')->values(),
+            ])
+            ->values();
+
+        $layanan = new SetoranPinjaman($kelompok);
+
+        return view('pinjaman.kelompok', [
+            'jenis' => $jenis,
+            'kelompok' => $kelompok,
+            'daftarTransaksi' => (match ($jenis) {
+                'pinjaman' => $pinjaman,
+                'setoran' => $setoran,
+                default => $pinjaman->concat($setoran),
+            })->sortByDesc(fn (array $baris) => $baris['tanggal']->format('Ymd').$baris['urutan']?->format('YmdHis'))->values(),
+            'totalPinjaman' => (float) $kelompok->pinjaman->sum('jumlah_pinjaman'),
+            'totalSisaPokok' => $kelompok->total_pinjaman,
+            'totalBunga' => $layanan->totalBungaTerhutang(),
+            'totalSetoran' => (float) $setoran->sum('jumlah'),
         ]);
     }
 
@@ -44,32 +115,25 @@ class PinjamanController extends Controller
     {
         $data = $this->validasi($request);
 
-        // Kelompok yang belum pernah menyetor untuk pinjaman berjalannya tidak
-        // boleh menumpuk pinjaman baru.
-        $kelompok = KelompokTani::with('pinjaman.pembayaran')->findOrFail($data['kelompok_tani_id']);
+        // Pencairan ditolak bila saldo kas tidak cukup menutup dana yang keluar.
+        $pinjaman = PenjagaSaldo::jalankan(fn () => DB::transaction(function () use ($data, $request) {
+            // Kunci baris tunggal pengaturan sebelum membaca urutan pinjaman.
+            $pengaturan = Pengaturan::lockForUpdate()->orderBy('id')->first() ?? Pengaturan::ambil();
+            $kelompok = KelompokTani::with('pinjaman.pembayaran')->findOrFail($data['kelompok_tani_id']);
 
-        if (! $kelompok->bisaMengajukanPinjaman()) {
-            throw ValidationException::withMessages([
-                'kelompok_tani_id' => $kelompok->nama_kelompok.' belum menyetor apa pun untuk pinjaman '
-                    .'yang sedang berjalan, jadi belum bisa mengajukan pinjaman baru.',
-            ]);
-        }
+            if (! $kelompok->bisaMengajukanPinjaman()) {
+                throw ValidationException::withMessages([
+                    'kelompok_tani_id' => $kelompok->pesanTidakBisaMeminjam(),
+                ]);
+            }
 
-        $pengaturan = Pengaturan::ambil();
-
-        // Potongan muka menggabungkan biaya operasional dan kontribusi dana talangan.
-        $persenOperasional = (float) $pengaturan->potongan_operasional;
-        $persenTalangan = (float) $pengaturan->potongan_dana_talangan;
-        $persenPotongan = $persenOperasional + $persenTalangan;
-        $potongan = round((float) $data['jumlah_pinjaman'] * $persenPotongan / 100, 2);
-        $tanggal = Carbon::parse($data['tanggal_transaksi']);
-
-        $pinjaman = DB::transaction(function () use ($data, $tanggal, $persenPotongan, $persenTalangan, $potongan, $pengaturan, $request) {
+            $persenTalangan = (float) $pengaturan->potongan_dana_talangan;
+            $persenPotongan = (float) $pengaturan->potongan_operasional + $persenTalangan;
+            $potongan = round((float) $data['jumlah_pinjaman'] * $persenPotongan / 100, 2);
             $pinjaman = Pinjaman::create([
                 ...$data,
                 'kode' => $this->kodeBerikutnya(),
-                // Pinjaman kelompok selalu berjalan per termin 4 bulan.
-                'tanggal_jatuh_tempo' => $tanggal->copy()->addMonths(Pinjaman::BULAN_PER_TERMIN),
+                'tanggal_jatuh_tempo_awal' => $data['tanggal_jatuh_tempo'],
                 'termin' => 1,
                 'potongan_persen' => $persenPotongan,
                 'potongan_talangan_persen' => $persenTalangan,
@@ -83,8 +147,11 @@ class PinjamanController extends Controller
 
             (new PencairanPinjaman($pinjaman))->sinkronkan($request->user());
 
+            // Pinjaman bertanggal mundur bisa mengubah alokasi FIFO setoran lama.
+            (new SetoranPinjaman($pinjaman->kelompokTani))->hitungUlang($request->user());
+
             return $pinjaman;
-        });
+        }), 'jumlah_pinjaman', 3);
 
         LogAktivitas::catat(
             LogAktivitas::TINDAKAN_INPUT,
@@ -95,7 +162,7 @@ class PinjamanController extends Controller
         return redirect()
             ->route('pinjaman.show', $pinjaman)
             ->with('sukses', 'Pinjaman berhasil dibuat. Kontribusi dana talangan '
-                .rupiah(round((float) $pinjaman->jumlah_pinjaman * (float) $pengaturan->potongan_dana_talangan / 100, 2))
+                .rupiah(round((float) $pinjaman->jumlah_pinjaman * (float) $pinjaman->potongan_talangan_persen / 100, 2))
                 .' ikut tercatat.');
     }
 
@@ -123,32 +190,61 @@ class PinjamanController extends Controller
         ]);
     }
 
-    public function edit(Pinjaman $pinjaman): View
+    public function edit(Pinjaman $pinjaman): View|RedirectResponse
     {
+        if (! $pinjaman->bisaDiubah()) {
+            return redirect()->route('pinjaman.show', $pinjaman)->with('gagal', $this->pesanTerkunci());
+        }
+
         return view('pinjaman.edit', [...$this->dataForm(), 'pinjaman' => $pinjaman]);
     }
 
     public function update(Request $request, Pinjaman $pinjaman): RedirectResponse
     {
+        if (! $pinjaman->bisaDiubah()) {
+            return redirect()->route('pinjaman.show', $pinjaman)->with('gagal', $this->pesanTerkunci());
+        }
+
         $data = $this->validasi($request);
+
+        // Memindah pinjaman ke kelompok lain tunduk pada syarat yang sama
+        // dengan mengajukan pinjaman baru di kelompok itu.
+        if ((int) $data['kelompok_tani_id'] !== $pinjaman->kelompok_tani_id) {
+            $kelompokBaru = KelompokTani::with('pinjaman.pembayaran')->findOrFail($data['kelompok_tani_id']);
+
+            if (! $kelompokBaru->bisaMengajukanPinjaman()) {
+                throw ValidationException::withMessages([
+                    'kelompok_tani_id' => $kelompokBaru->pesanTidakBisaMeminjam(),
+                ]);
+            }
+        }
 
         // Persentase tetap memakai snapshot saat pinjaman dibuat supaya nilai
         // yang sudah dibayar kelompok tidak berubah di belakang layar.
         $potongan = round((float) $data['jumlah_pinjaman'] * (float) $pinjaman->potongan_persen / 100, 2);
-        $tanggal = Carbon::parse($data['tanggal_transaksi']);
+        $kelompokLama = $pinjaman->kelompokTani;
 
-        DB::transaction(function () use ($pinjaman, $data, $tanggal, $potongan, $request) {
+        // Menaikkan nominal tidak boleh membuat saldo kas minus.
+        PenjagaSaldo::jalankan(fn () => DB::transaction(function () use ($pinjaman, $data, $potongan, $request, $kelompokLama) {
+            // Belum ada setoran, jadi termin kembali ke awal dari jatuh tempo baru.
             $pinjaman->update([
                 ...$data,
-                'tanggal_jatuh_tempo' => $tanggal->copy()
-                    ->addMonths(Pinjaman::BULAN_PER_TERMIN * $pinjaman->termin),
+                'tanggal_jatuh_tempo_awal' => $data['tanggal_jatuh_tempo'],
+                'termin' => 1,
                 'potongan_nominal' => $potongan,
                 'jumlah_diterima' => (float) $data['jumlah_pinjaman'] - $potongan,
+                'diubah_oleh_id' => $request->user()->id,
             ]);
 
             (new PencairanPinjaman($pinjaman))->sinkronkan($request->user());
             $pinjaman->segarkanStatus();
-        });
+
+            // Tanggal, nominal, atau kelompok yang berubah menggeser alokasi FIFO.
+            (new SetoranPinjaman($pinjaman->load('kelompokTani')->kelompokTani))->hitungUlang($request->user());
+            if ($kelompokLama->isNot($pinjaman->kelompokTani)) {
+                (new SetoranPinjaman($kelompokLama))->hitungUlang($request->user());
+            }
+        }), 'jumlah_pinjaman');
 
         LogAktivitas::catat(
             LogAktivitas::TINDAKAN_SUNTING,
@@ -163,25 +259,38 @@ class PinjamanController extends Controller
 
     public function destroy(Pinjaman $pinjaman): RedirectResponse
     {
-        if ($pinjaman->pembayaran()->exists()) {
-            return back()->with('gagal', 'Pinjaman tidak bisa dihapus karena sudah punya riwayat pembayaran.');
+        if (! $pinjaman->bisaDiubah()) {
+            return back()->with('gagal', $this->pesanTerkunci());
         }
 
         $kode = $pinjaman->kode;
-        $nama = $pinjaman->kelompokTani->nama_kelompok;
+        $kelompok = $pinjaman->kelompokTani;
+        $nama = $kelompok->nama_kelompok;
 
-        DB::transaction(function () use ($pinjaman) {
-            // Baris kas dan talangan turunan ikut dibersihkan.
-            $pinjaman->transaksiKas()->delete();
-            $pinjaman->danaTalangan()->delete();
-            $pinjaman->delete();
-        });
+        // Kontribusi talangan yang terhapus bisa membuat saldo dana talangan
+        // minus bila dananya sudah terpakai untuk klaim.
+        try {
+            PenjagaSaldo::jalankan(function () use ($pinjaman) {
+                // Baris kas dan talangan turunan ikut dibersihkan.
+                $pinjaman->transaksiKas()->delete();
+                $pinjaman->danaTalangan()->delete();
+                $pinjaman->delete();
+            });
+        } catch (ValidationException $galat) {
+            return back()->with('gagal', PenjagaSaldo::pesan($galat));
+        }
 
         LogAktivitas::catat(LogAktivitas::TINDAKAN_HAPUS, "Menghapus pinjaman {$nama}", $kode);
 
         return redirect()
-            ->route('pinjaman.index')
+            ->route($kelompok->pinjaman()->exists() ? 'pinjaman.kelompok' : 'pinjaman.index', $kelompok)
             ->with('sukses', 'Pinjaman berhasil dihapus beserta transaksi turunannya.');
+    }
+
+    private function pesanTerkunci(): string
+    {
+        return 'Pinjaman yang sudah punya transaksi pembayaran tidak bisa disunting atau dihapus. '
+            .'Hapus dulu setorannya di riwayat pembayaran bila datanya keliru.';
     }
 
     /**
@@ -206,20 +315,30 @@ class PinjamanController extends Controller
         return $request->validate([
             'kelompok_tani_id' => ['required', Rule::exists('kelompok_tani', 'id')],
             'tanggal_transaksi' => ['required', 'date'],
-            'jumlah_pinjaman' => ['required', 'numeric', 'min:1'],
+            'tanggal_jatuh_tempo' => ['required', 'date', 'after_or_equal:tanggal_transaksi'],
+            'jumlah_pinjaman' => ['required', 'integer', 'min:1'],
             'deskripsi' => ['nullable', 'string', 'max:1000'],
         ], attributes: [
             'kelompok_tani_id' => 'kelompok tani',
             'tanggal_transaksi' => 'tanggal transaksi',
+            'tanggal_jatuh_tempo' => 'tanggal jatuh tempo',
             'jumlah_pinjaman' => 'jumlah pinjaman',
         ]);
     }
 
     private function kodeBerikutnya(): string
     {
-        $tahun = now()->year;
-        $urutan = Pinjaman::whereYear('created_at', $tahun)->count() + 1;
+        $awalan = 'LP-'.now()->year.'-';
+        $terakhir = 0;
 
-        return sprintf('LP-%s-%03d', $tahun, $urutan);
+        foreach (Pinjaman::where('kode', 'like', $awalan.'%')->pluck('kode') as $kode) {
+            $urutan = substr($kode, strlen($awalan));
+
+            if (ctype_digit($urutan)) {
+                $terakhir = max($terakhir, (int) $urutan);
+            }
+        }
+
+        return $awalan.sprintf('%03d', $terakhir + 1);
     }
 }

@@ -1,6 +1,6 @@
 <x-app-layout title="Transaksi Kelompok Tani">
-    <x-page-header judul="Informasi Kelompok Tani"
-                   :deskripsi="$kelompok->nama_kelompok"
+    <x-page-header :judul="$kelompok->nama_kelompok"
+                   deskripsi="Riwayat pinjaman kelompok tani."
                    :kembali="route('kelompok.index')">
         <x-slot:aksi>
             @can('kelola')
@@ -19,8 +19,8 @@
     @include('kelompok._tabs', ['kelompok' => $kelompok, 'aktif' => 'transaksi'])
 
     <div class="mb-6 grid gap-4 sm:grid-cols-2">
-        <x-stat-card label="Total Pinjaman Kelompok Tani" :nilai="rupiah($totalPinjaman)" ikon="bank" />
-        <x-stat-card label="Total Bunga Pinjaman Dibayar" :nilai="rupiah($totalBunga)" ikon="persen" warna="kuning" />
+        <x-stat-card label="Total Pinjaman Kelompok Tani (Belum Terbayar)" :nilai="rupiah($totalPinjaman)" ikon="bank" />
+        <x-stat-card label="Total Bunga Pinjaman (Belum Terbayar)" :nilai="rupiah($totalBunga)" ikon="persen" warna="kuning" />
     </div>
 
     <div class="card overflow-hidden">
@@ -42,11 +42,11 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     @forelse ($daftarPinjaman as $pinjaman)
-                        <tr class="cursor-pointer hover:bg-slate-50/60"
+                        <tr @class(['cursor-pointer hover:bg-slate-50/60', 'bg-danger-50/50' => $pinjaman->lewatJatuhTempo()])
                             onclick="window.location='{{ route('pinjaman.show', $pinjaman) }}'">
                             <td class="whitespace-nowrap px-6 py-4 text-slate-600">{{ tanggal_id($pinjaman->tanggal_transaksi) }}</td>
                             <td class="whitespace-nowrap px-6 py-4 font-medium text-brand-700">{{ $pinjaman->kode }}</td>
-                            <td class="whitespace-nowrap px-6 py-4 text-slate-600">{{ tanggal_id($pinjaman->tanggal_jatuh_tempo) }}</td>
+                            <td class="whitespace-nowrap px-6 py-4"><x-jatuh-tempo :pinjaman="$pinjaman" /></td>
                             <td class="max-w-xs px-6 py-4 text-slate-500">{{ Str::limit($pinjaman->deskripsi, 70) ?: '-' }}</td>
                             <td class="whitespace-nowrap px-6 py-4 text-right font-semibold text-slate-900">
                                 {{ rupiah($pinjaman->jumlah_pinjaman) }}

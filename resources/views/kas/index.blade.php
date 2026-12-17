@@ -11,12 +11,10 @@
         </x-slot:aksi>
     </x-page-header>
 
-    <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <x-stat-card label="Saldo Saat Ini" :nilai="rupiah($saldo)" ikon="bank" />
         <x-stat-card label="Suku Bunga Pinjaman ({{ (float) $pengaturan->suku_bunga_pinjaman }}%)"
                      :nilai="(float) $pengaturan->suku_bunga_pinjaman . '% / bulan'" ikon="persen" warna="biru" />
-        <x-stat-card label="Biaya Operasional ({{ (float) $pengaturan->potongan_operasional }}%)"
-                     :nilai="rupiah($totalBiaya)" ikon="nota" warna="kuning" />
         <x-stat-card label="Pengeluaran" :nilai="rupiah($totalPengeluaran)" ikon="keluar-uang" warna="merah" />
     </div>
 
@@ -70,6 +68,18 @@
                                     {{ $transaksi->kelompokTani?->nama_kelompok ?? 'Umum' }}
                                 </p>
                                 <p class="text-xs text-slate-500">{{ Str::limit($transaksi->deskripsi, 60) ?: '-' }}</p>
+                                @if ($transaksi->potongan_operasional > 0)
+                                    <p class="mt-1 text-xs text-slate-600">
+                                        Potongan operasional {{ rupiah($transaksi->potongan_operasional) }}.
+                                        Diterima kelompok {{ rupiah((float) $transaksi->jumlah - $transaksi->potongan_operasional) }}.
+                                    </p>
+                                    <a href="{{ route('kas.faktur', $transaksi) }}" class="text-xs font-medium text-brand-700 underline"
+                                       onclick="event.stopPropagation()">Faktur Pencairan</a>
+                                @endif
+                                @if ($transaksi->pinjaman_id && $transaksi->kategori->nama === \App\Models\KategoriKas::POTONGAN_OPERASIONAL_PINJAMAN)
+                                    <a href="{{ route('kas.faktur', $transaksi) }}" class="text-xs font-medium text-brand-700 underline"
+                                       onclick="event.stopPropagation()">Faktur Kas Masuk</a>
+                                @endif
                             </td>
                             <td class="px-6 py-4">
                                 <span class="badge {{ $transaksi->jenis === 'masuk' ? 'bg-brand-50 text-brand-700' : 'bg-slate-100 text-slate-600' }}">

@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Carbon;
+
 if (! function_exists('rupiah')) {
     /**
      * Format angka jadi rupiah gaya Indonesia: Rp 1.250.000
@@ -34,6 +36,30 @@ if (! function_exists('tanggal_id')) {
             return '-';
         }
 
-        return \Illuminate\Support\Carbon::parse($tanggal)->translatedFormat($format);
+        return Carbon::parse($tanggal)->translatedFormat($format);
+    }
+}
+
+if (! function_exists('rupiah_ringkas')) {
+    /**
+     * Rupiah ringkas untuk sumbu grafik dan angka sempit: Rp 250 rb, Rp 2,5 jt, Rp 1,2 M.
+     */
+    function rupiah_ringkas(float|int|string|null $nilai): string
+    {
+        $angka = (float) $nilai;
+        $mutlak = abs($angka);
+        $tanda = $angka < 0 ? '-' : '';
+
+        [$pembagi, $satuan] = match (true) {
+            $mutlak >= 1_000_000_000 => [1_000_000_000, ' M'],
+            $mutlak >= 1_000_000 => [1_000_000, ' jt'],
+            $mutlak >= 1_000 => [1_000, ' rb'],
+            default => [1, ''],
+        };
+
+        $ringkas = $mutlak / $pembagi;
+        $desimal = $pembagi > 1 && $ringkas < 10 && fmod($ringkas, 1) >= 0.05 ? 1 : 0;
+
+        return $tanda.'Rp '.number_format($ringkas, $desimal, ',', '.').$satuan;
     }
 }

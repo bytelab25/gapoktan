@@ -24,20 +24,29 @@
             </dd>
         </div>
         <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
-            <dt class="text-sm text-slate-500">Jumlah (IDR)</dt>
+            <dt class="text-sm text-slate-500">{{ $transaksi->potongan_operasional > 0 ? 'Pencairan Sebelum Potongan Operasional' : 'Jumlah (IDR)' }}</dt>
             <dd class="text-lg font-bold text-slate-900 sm:col-span-2">{{ rupiah($transaksi->jumlah) }}</dd>
         </div>
+        @if ($transaksi->potongan_operasional > 0)
+            <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
+                <dt class="text-sm text-slate-500">Potongan Operasional (Kas)</dt>
+                <dd class="text-sm text-slate-900 sm:col-span-2">
+                    <span class="font-medium">{{ rupiah($transaksi->potongan_operasional) }}</span>
+                    <span class="block text-slate-500">Dipotong saat pencairan dan tetap di kas.</span>
+                </dd>
+            </div>
+            <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
+                <dt class="text-sm text-slate-500">Diterima Kelompok</dt>
+                <dd class="text-sm font-medium text-slate-900 sm:col-span-2">{{ rupiah((float) $transaksi->jumlah - $transaksi->potongan_operasional) }}</dd>
+            </div>
+        @endif
         <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
             <dt class="text-sm text-slate-500">Deskripsi / Catatan</dt>
             <dd class="text-sm text-slate-700 sm:col-span-2">{{ $transaksi->deskripsi ?: '-' }}</dd>
         </div>
     </dl>
 
-    <div class="mt-6 grid gap-4 border-t border-slate-200 pt-6 sm:grid-cols-2">
-        <div class="rounded-lg bg-slate-50 p-4">
-            <p class="text-xs text-slate-500">Biaya yang Dihitung</p>
-            <p class="mt-1 text-lg font-bold text-brand-600">{{ rupiah($transaksi->biaya) }}</p>
-        </div>
+    <div class="mt-6 border-t border-slate-200 pt-6">
         <div class="rounded-lg bg-slate-50 p-4">
             <p class="text-xs text-slate-500">Saldo Setelah Transaksi</p>
             <p class="mt-1 text-lg font-bold text-slate-900">{{ rupiah($saldoSetelah) }}</p>
@@ -46,10 +55,10 @@
 
     <div class="mt-12 flex justify-end">
         <div class="text-center">
-            <p class="text-sm text-slate-500">Dicatat oleh</p>
+            <p class="text-sm text-slate-500">{{ $transaksi->diubah_oleh_id ? 'Diubah oleh' : 'Dicatat oleh' }}</p>
             <div class="mt-16 w-56 border-t border-slate-300 pt-2">
-                <p class="text-sm font-semibold text-slate-900">{{ $transaksi->user?->name ?? '-' }}</p>
-                <p class="text-xs text-slate-500">{{ $transaksi->user?->role ?? '' }}</p>
+                <p class="text-sm font-semibold text-slate-900">{{ $transaksi->penanda_tangan?->name ?? '-' }}</p>
+                <p class="text-xs text-slate-500">{{ $transaksi->penanda_tangan?->label_role ?? '' }}</p>
             </div>
         </div>
     </div>

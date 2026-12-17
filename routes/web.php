@@ -14,20 +14,25 @@ use App\Http\Controllers\PinjamanController;
 use App\Http\Controllers\ProfilController;
 use Illuminate\Support\Facades\Route;
 
-Route::redirect('/', '/beranda');
+Route::get('/', function () {
+    return redirect('/beranda');
+});
 
 Route::middleware('auth')->group(function () {
     /*
      * Rute tulis didaftarkan lebih dulu supaya "kas/create" dan kawan-kawan
      * tidak tertangkap pola "kas/{kas}" milik rute lihat.
      *
-     * Sekretaris, bendahara, dan ketua boleh mengubah data operasional.
+     * Sekretaris dan bendahara boleh mengubah data operasional.
      * Role "user" tidak punya satu pun rute tulis.
      */
     Route::middleware('can:kelola')->group(function () {
         Route::get('pembayaran', [PembayaranPinjamanController::class, 'pilih'])->name('pembayaran.pilih');
         Route::get('kelompok/{kelompok}/bayar', [PembayaranPinjamanController::class, 'create'])->name('pembayaran.create');
         Route::post('kelompok/{kelompok}/bayar', [PembayaranPinjamanController::class, 'store'])->name('pembayaran.store');
+        Route::get('pembayaran/{pembayaran}/edit', [PembayaranPinjamanController::class, 'edit'])->name('pembayaran.edit');
+        Route::put('pembayaran/{pembayaran}', [PembayaranPinjamanController::class, 'update'])->name('pembayaran.update');
+        Route::delete('pembayaran/{pembayaran}', [PembayaranPinjamanController::class, 'destroy'])->name('pembayaran.destroy');
 
         Route::resource('kelompok', KelompokTaniController::class)->except(['index', 'show']);
         Route::resource('kas', KasController::class)->except(['index', 'show'])->parameters(['kas' => 'kas']);
@@ -38,12 +43,12 @@ Route::middleware('auth')->group(function () {
     });
 
     /*
-     * Suku bunga dan potongan dipegang ketua serta administrator.
+     * Pengurus boleh melihat pengaturan; hanya ketua boleh menyunting.
      */
-    Route::middleware('can:kelola-pengaturan')->group(function () {
-        Route::get('pengaturan', [PengaturanController::class, 'edit'])->name('pengaturan.edit');
-        Route::put('pengaturan', [PengaturanController::class, 'update'])->name('pengaturan.update');
-    });
+    Route::get('pengaturan', [PengaturanController::class, 'edit'])
+        ->middleware('can:lihat-pengaturan')->name('pengaturan.edit');
+    Route::put('pengaturan', [PengaturanController::class, 'update'])
+        ->middleware('can:kelola-pengaturan')->name('pengaturan.update');
 
     /*
      * Hanya sekretaris dan bendahara yang boleh mengelola akun.
@@ -63,14 +68,18 @@ Route::middleware('auth')->group(function () {
     });
 
     /*
+     * Log aktivitas sistem khusus ketua gapoktan.
+     */
+    Route::get('log', LogAktivitasController::class)
+        ->middleware('can:lihat-log')->name('log.index');
+
+    /*
      * Sisanya boleh dilihat semua role, termasuk "user".
      */
     Route::get('beranda', BerandaController::class)->name('beranda');
 
     Route::get('laporan', [LaporanController::class, 'index'])->name('laporan.index');
     Route::get('laporan/unduh', [LaporanController::class, 'unduh'])->name('laporan.unduh');
-
-    Route::get('log', LogAktivitasController::class)->name('log.index');
 
     Route::get('profil', [ProfilController::class, 'show'])->name('profil.show');
     Route::get('profil/sunting', [ProfilController::class, 'edit'])->name('profil.edit');
@@ -79,6 +88,7 @@ Route::middleware('auth')->group(function () {
     Route::get('kas/{kas}/faktur', [KasController::class, 'faktur'])->name('kas.faktur');
     Route::resource('kas', KasController::class)->only(['index', 'show'])->parameters(['kas' => 'kas']);
 
+    Route::get('pinjaman/kelompok/{kelompok}', [PinjamanController::class, 'kelompok'])->name('pinjaman.kelompok');
     Route::get('pinjaman/{pinjaman}/faktur', [PinjamanController::class, 'faktur'])->name('pinjaman.faktur');
     Route::resource('pinjaman', PinjamanController::class)->only(['index', 'show']);
     Route::get('pembayaran/{pembayaran}/faktur', [PembayaranPinjamanController::class, 'faktur'])->name('pembayaran.faktur');

@@ -1,7 +1,7 @@
 <x-app-layout title="Detail Pinjaman">
     <x-page-header :judul="$pinjaman->kelompokTani->nama_kelompok"
                    :deskripsi="'Pinjaman ' . $pinjaman->kode"
-                   :kembali="route('pinjaman.index')">
+                   :kembali="route('pinjaman.kelompok', $pinjaman->kelompok_tani_id)">
         <x-slot:aksi>
             <a href="{{ route('pinjaman.faktur', $pinjaman) }}" class="btn-ghost">
                 <x-icon name="nota" class="h-4 w-4" />
@@ -16,6 +16,19 @@
             @endif
         </x-slot:aksi>
     </x-page-header>
+
+    @if ($pinjaman->lewatJatuhTempo())
+        <div class="mb-6 flex items-start gap-3 rounded-xl border border-danger-100 bg-danger-50 p-4 text-danger-700" role="alert">
+            <x-icon name="segitiga-peringatan" class="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+                <p class="font-semibold">Pinjaman lewat jatuh tempo {{ $pinjaman->hariLewatJatuhTempo() }} hari</p>
+                <p class="mt-0.5 text-sm">
+                    Jatuh tempo {{ tanggal_id($pinjaman->tanggal_jatuh_tempo, 'd F Y') }}. Lunasi bunga termin ini
+                    agar jatuh tempo bergeser ke termin berikutnya.
+                </p>
+            </div>
+        </div>
+    @endif
 
     <div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-stat-card label="Pinjaman Pokok" :nilai="rupiah($pinjaman->jumlah_pinjaman)" ikon="bank" />
@@ -61,11 +74,22 @@
             </dl>
 
             @can('kelola')
-                <div class="mt-6 flex flex-wrap justify-end gap-3">
-                    <x-tombol-hapus :aksi="route('pinjaman.destroy', $pinjaman)"
-                                    :pesan="'Pinjaman ' . $pinjaman->kode . ' akan dihapus beserta baris kas dan kontribusi dana talangannya.'" />
-                    <a href="{{ route('pinjaman.edit', $pinjaman) }}" class="btn-primary">Sunting</a>
-                </div>
+                @if ($pinjaman->bisaDiubah())
+                    <div class="mt-6 flex flex-wrap justify-end gap-3">
+                        <x-tombol-hapus :aksi="route('pinjaman.destroy', $pinjaman)"
+                                        :pesan="'Pinjaman ' . $pinjaman->kode . ' akan dihapus beserta baris kas dan kontribusi dana talangannya.'" />
+                        <a href="{{ route('pinjaman.edit', $pinjaman) }}" class="btn-primary">Sunting</a>
+                    </div>
+                @else
+                    <div class="mt-6 flex items-start gap-3 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+                        <x-icon name="peringatan" class="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />
+                        <span>
+                            Pinjaman sudah punya transaksi pembayaran, jadi tidak bisa disunting atau dihapus.
+                            Kelola setorannya di
+                            <a href="{{ route('pinjaman.kelompok', $pinjaman->kelompok_tani_id) }}" class="font-semibold text-brand-700 underline">riwayat transaksi kelompok</a>.
+                        </span>
+                    </div>
+                @endif
             @endcan
         </div>
 

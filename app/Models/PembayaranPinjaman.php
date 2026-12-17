@@ -2,19 +2,22 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\PunyaPenyunting;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PembayaranPinjaman extends Model
 {
-    use HasFactory;
+    use HasFactory, PunyaPenyunting;
 
     protected $table = 'pembayaran_pinjaman';
 
     protected $fillable = [
         'kode',
         'kode_setoran',
+        'hanya_bunga',
         'pinjaman_id',
         'tanggal',
         'bulan_bunga',
@@ -23,17 +26,28 @@ class PembayaranPinjaman extends Model
         'total_bayar',
         'deskripsi',
         'user_id',
+        'diubah_oleh_id',
     ];
 
     protected function casts(): array
     {
         return [
             'tanggal' => 'date',
+            'hanya_bunga' => 'boolean',
             'bulan_bunga' => 'integer',
             'bunga_nominal' => 'decimal:2',
             'bayar_pokok' => 'decimal:2',
             'total_bayar' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Baris pembayaran dibuat ulang setiap kali setoran kelompok dihitung
+     * ulang, jadi ID-nya berubah. Kode BP-... tetap, maka URL memakai kode.
+     */
+    public function getRouteKeyName(): string
+    {
+        return 'kode';
     }
 
     public function pinjaman(): BelongsTo
@@ -50,7 +64,7 @@ class PembayaranPinjaman extends Model
      * Baris-baris lain dari setoran yang sama, termasuk baris ini sendiri.
      * Satu setoran bisa terpecah ke beberapa pinjaman karena alokasi FIFO.
      */
-    public function satuSetoran(): \Illuminate\Database\Eloquent\Collection
+    public function satuSetoran(): Collection
     {
         return static::with('pinjaman.kelompokTani')
             ->when(

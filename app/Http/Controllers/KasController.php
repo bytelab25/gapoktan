@@ -7,9 +7,11 @@ use App\Models\KelompokTani;
 use App\Models\LogAktivitas;
 use App\Models\Pengaturan;
 use App\Models\TransaksiKas;
+use App\Support\PenjagaSaldo;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class KasController extends Controller
@@ -31,7 +33,6 @@ class KasController extends Controller
         return view('kas.index', [
             'daftarTransaksi' => $transaksi,
             'saldo' => TransaksiKas::saldoTotal(),
-            'totalBiaya' => TransaksiKas::sum('biaya'),
             'totalPengeluaran' => TransaksiKas::where('jenis', TransaksiKas::JENIS_KELUAR)->sum('jumlah'),
             'pengaturan' => $pengaturan,
         ]);
@@ -49,7 +50,8 @@ class KasController extends Controller
         $data['user_id'] = $request->user()->id;
         $data['biaya'] = $this->hitungBiaya($data['jumlah']);
 
-        $transaksi = TransaksiKas::create($data);
+        // Pengeluaran ditolak bila saldo kas tidak cukup.
+        $transaksi = PenjagaSaldo::jalankan(fn () => TransaksiKas::create($data));
 
         LogAktivitas::catat(
             LogAktivitas::TINDAKAN_INPUT,
@@ -95,8 +97,10 @@ class KasController extends Controller
 
         $data = $this->validasi($request);
         $data['biaya'] = $this->hitungBiaya($data['jumlah']);
+        $data['diubah_oleh_id'] = $request->user()->id;
 
-        $kas->update($data);
+        // Mengubah nominal atau jenis tidak boleh membuat saldo kas minus.
+        PenjagaSaldo::jalankan(fn () => $kas->update($data));
 
         LogAktivitas::catat(
             LogAktivitas::TINDAKAN_SUNTING,
@@ -117,7 +121,12 @@ class KasController extends Controller
 
         $kode = $kas->kode;
         $jumlah = rupiah($kas->jumlah);
-        $kas->delete();
+        // Menghapus pemasukan yang sudah terpakai akan membuat saldo kas minus.
+        try {
+            PenjagaSaldo::jalankan(fn () => $kas->delete());
+        } catch (ValidationException $galat) {
+            return back()->with('gagal', PenjagaSaldo::pesan($galat));
+        }
 
         LogAktivitas::catat(LogAktivitas::TINDAKAN_HAPUS, "Menghapus transaksi kas {$jumlah}", $kode);
 
@@ -148,7 +157,7 @@ class KasController extends Controller
             'jenis' => ['required', Rule::in([TransaksiKas::JENIS_MASUK, TransaksiKas::JENIS_KELUAR])],
             'kategori_kas_id' => ['required', Rule::exists('kategori_kas', 'id')],
             'kelompok_tani_id' => ['nullable', Rule::exists('kelompok_tani', 'id')],
-            'jumlah' => ['required', 'numeric', 'min:1'],
+            'jumlah' => ['required', 'integer', 'min:1'],
             'deskripsi' => ['nullable', 'string', 'max:1000'],
         ], attributes: [
             'kategori_kas_id' => 'kategori',
@@ -172,6 +181,7 @@ class KasController extends Controller
 
     private function pesanOtomatis(): string
     {
-        return 'Transaksi ini dibuat otomatis dari pencairan pinjaman. Ubah data pinjamannya bila nominalnya salah.';
+        return 'Transaksi ini dibuat otomatis dari pencairan atau setoran pinjaman. '
+            .'Ubah lewat menu Pinjaman Kelompok bila nominalnya salah.';
     }
 }

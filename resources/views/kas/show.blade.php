@@ -35,22 +35,28 @@
                 </dd>
             </div>
             <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
-                <dt class="text-sm text-slate-500">Jumlah (IDR)</dt>
+                <dt class="text-sm text-slate-500">{{ $transaksi->potongan_operasional > 0 ? 'Pencairan Sebelum Potongan Operasional' : 'Jumlah (IDR)' }}</dt>
                 <dd class="text-lg font-bold sm:col-span-2 {{ $transaksi->jenis === 'masuk' ? 'text-brand-600' : 'text-danger-600' }}">
                     {{ rupiah_bertanda($transaksi->nilai) }}
                 </dd>
             </div>
+            @if ($transaksi->potongan_operasional > 0)
+                <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
+                    <dt class="text-sm text-slate-500">Potongan Operasional (Kas)</dt>
+                    <dd class="text-sm font-medium text-slate-900 sm:col-span-2">{{ rupiah($transaksi->potongan_operasional) }}</dd>
+                </div>
+                <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
+                    <dt class="text-sm text-slate-500">Diterima Kelompok</dt>
+                    <dd class="text-sm font-medium text-slate-900 sm:col-span-2">{{ rupiah((float) $transaksi->jumlah - $transaksi->potongan_operasional) }}</dd>
+                </div>
+            @endif
             <div class="grid grid-cols-1 gap-1 py-3.5 sm:grid-cols-3">
                 <dt class="text-sm text-slate-500">Deskripsi / Catatan</dt>
                 <dd class="text-sm text-slate-700 sm:col-span-2">{{ $transaksi->deskripsi ?: '-' }}</dd>
             </div>
         </dl>
 
-        <div class="mt-6 grid gap-4 border-t border-slate-200 pt-6 sm:grid-cols-2">
-            <div class="rounded-lg bg-slate-50 p-4">
-                <p class="text-xs text-slate-500">Biaya yang Dihitung</p>
-                <p class="mt-1 text-xl font-bold text-brand-600">{{ rupiah($transaksi->biaya) }}</p>
-            </div>
+        <div class="mt-6 border-t border-slate-200 pt-6">
             <div class="rounded-lg bg-slate-50 p-4">
                 <p class="text-xs text-slate-500">Saldo Setelah Transaksi</p>
                 <p class="mt-1 text-xl font-bold text-slate-900">{{ rupiah($saldoSetelah) }}</p>
@@ -61,9 +67,17 @@
             <div class="mt-8 flex items-start gap-3 rounded-lg bg-brand-50 p-4 text-sm text-brand-800">
                 <x-icon name="peringatan" class="mt-0.5 h-5 w-5 shrink-0 text-brand-600" />
                 <span>
-                    Transaksi ini dibuat otomatis dari pencairan pinjaman
-                    <a href="{{ route('pinjaman.show', $transaksi->pinjaman) }}" class="font-semibold underline">{{ $transaksi->pinjaman->kode }}</a>.
-                    Ubah data pinjamannya bila nominalnya salah.
+                    @if ($transaksi->pinjaman)
+                        Transaksi ini dibuat otomatis dari pencairan pinjaman
+                        <a href="{{ route('pinjaman.show', $transaksi->pinjaman) }}" class="font-semibold underline">{{ $transaksi->pinjaman->kode }}</a>.
+                        Ubah data pinjamannya bila nominalnya salah.
+                    @else
+                        Transaksi ini dibuat otomatis dari setoran {{ $transaksi->kode_setoran }}
+                        @if ($transaksi->kelompokTani)
+                            <a href="{{ route('pinjaman.kelompok', $transaksi->kelompokTani) }}" class="font-semibold underline">{{ $transaksi->kelompokTani->nama_kelompok }}</a>.
+                        @endif
+                        Sunting setorannya di riwayat pembayaran bila nominalnya salah.
+                    @endif
                 </span>
             </div>
         @else

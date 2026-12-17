@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\PunyaPenyunting;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,16 +11,17 @@ use Illuminate\Support\Carbon;
 
 class Pinjaman extends Model
 {
-    use HasFactory;
+    use HasFactory, PunyaPenyunting;
 
     /**
-     * Pinjaman kelompok selalu diakumulasi per 4 bulan: jatuh tempo bergerak
-     * 4 -> 8 -> 12 bulan selama pokoknya belum lunas.
+     * Jatuh tempo awal dapat ditentukan pengurus; perpanjangan termin 4 bulan.
      */
     public const BULAN_PER_TERMIN = 4;
 
     public const STATUS_BELUM_BAYAR = 'belum_bayar';
+
     public const STATUS_MENUNGGAK = 'menunggak';
+
     public const STATUS_LUNAS = 'lunas';
 
     public const LABEL_STATUS = [
@@ -35,6 +37,7 @@ class Pinjaman extends Model
         'kelompok_tani_id',
         'tanggal_transaksi',
         'tanggal_jatuh_tempo',
+        'tanggal_jatuh_tempo_awal',
         'termin',
         'jumlah_pinjaman',
         'potongan_persen',
@@ -46,6 +49,7 @@ class Pinjaman extends Model
         'status',
         'deskripsi',
         'user_id',
+        'diubah_oleh_id',
     ];
 
     protected function casts(): array
@@ -53,6 +57,7 @@ class Pinjaman extends Model
         return [
             'tanggal_transaksi' => 'date',
             'tanggal_jatuh_tempo' => 'date',
+            'tanggal_jatuh_tempo_awal' => 'date',
             'termin' => 'integer',
             'jumlah_pinjaman' => 'decimal:2',
             'potongan_persen' => 'decimal:2',
@@ -62,6 +67,14 @@ class Pinjaman extends Model
             'bunga_persen' => 'decimal:2',
             'tunggakan_bunga' => 'decimal:2',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Jatuh tempo awal jadi titik mulai saat setoran dihitung ulang.
+        static::creating(function (Pinjaman $pinjaman) {
+            $pinjaman->tanggal_jatuh_tempo_awal ??= $pinjaman->tanggal_jatuh_tempo;
+        });
     }
 
     public function kelompokTani(): BelongsTo
@@ -164,27 +177,64 @@ class Pinjaman extends Model
     }
 
     /**
-     * Kelompok baru boleh menyetor setelah termin pertama genap 4 bulan,
-     * karena bunga memang diakumulasi per termin.
+     * Setoran boleh dicatat sejak pencairan, tanpa menunggu termin pertama.
      */
     public function bisaDibayar(?Carbon $sampai = null): bool
     {
         $sampai ??= Carbon::today();
 
-        return $this->jatuhTempoPertama()->lte($sampai);
-    }
-
-    public function jatuhTempoPertama(): Carbon
-    {
-        return $this->tanggal_transaksi->copy()->addMonths(self::BULAN_PER_TERMIN);
+        return $this->tanggal_transaksi->lte($sampai);
     }
 
     /**
-     * Batas termin berjalan, mis. termin 2 = bulan ke-8 sejak pencairan.
+     * Lama termin standar sejak pencairan, sebelum penyesuaian tanggal manual.
      */
     public function getBulanTerminAttribute(): int
     {
         return self::BULAN_PER_TERMIN * $this->termin;
+    }
+
+    /**
+     * Pinjaman yang sudah punya setoran dikunci: nominal dan tanggalnya
+     * menjadi dasar perhitungan bunga setoran tersebut.
+     */
+    /**
+     * Jatuh tempo sebelum digeser termin. Bila kolomnya kosong (data yang
+     * dibuat tanpa event model), tarik mundur dari termin yang berjalan.
+     */
+    public function jatuhTempoAwal(): Carbon
+    {
+        return $this->tanggal_jatuh_tempo_awal?->copy()
+            ?? $this->tanggal_jatuh_tempo->copy()->subMonthsNoOverflow(self::BULAN_PER_TERMIN * max(0, $this->termin - 1));
+    }
+
+    public function bisaDiubah(): bool
+    {
+        return $this->relationLoaded('pembayaran')
+            ? $this->pembayaran->isEmpty()
+            : ! $this->pembayaran()->exists();
+    }
+
+    /**
+     * Pinjaman belum lunas yang jatuh temponya sudah lewat dan masih punya
+     * bunga terhutang. Jatuh tempo hanya maju bila bunga dilunasi pada atau
+     * setelah tanggalnya, jadi kelompok yang melunasi bunga beberapa hari
+     * sebelum jatuh tempo tidak boleh langsung ditandai lewat.
+     */
+    public function lewatJatuhTempo(?Carbon $per = null): bool
+    {
+        $per = ($per ?? Carbon::today())->copy()->startOfDay();
+
+        return $this->status !== self::STATUS_LUNAS
+            && $this->tanggal_jatuh_tempo->lt($per)
+            && $this->bungaTerhutang($per) >= 0.01;
+    }
+
+    public function hariLewatJatuhTempo(?Carbon $per = null): int
+    {
+        return $this->lewatJatuhTempo($per)
+            ? (int) $this->tanggal_jatuh_tempo->diffInDays(($per ?? Carbon::today())->copy()->startOfDay())
+            : 0;
     }
 
     public function getLabelStatusAttribute(): string
@@ -200,14 +250,15 @@ class Pinjaman extends Model
     {
         while ($this->tanggal_jatuh_tempo->lte($sampai)) {
             $this->termin++;
-            $this->tanggal_jatuh_tempo = $this->tanggal_transaksi
-                ->copy()
-                ->addMonths($this->bulan_termin);
+            $this->tanggal_jatuh_tempo = $this->tanggal_jatuh_tempo
+                ->copy()->addMonths(self::BULAN_PER_TERMIN);
         }
     }
 
     /**
-     * Hitung ulang status dari sisa pokok dan tanggal jatuh tempo, lalu simpan.
+     * Hitung ulang status dari sisa pokok dan riwayat setoran, lalu simpan.
+     * Sama seperti status kelompok: "menunggak" berarti sudah menyetor
+     * sebagian tapi pokoknya belum lunas.
      */
     public function segarkanStatus(): void
     {
@@ -215,7 +266,7 @@ class Pinjaman extends Model
 
         $status = match (true) {
             $this->sisa_pokok <= 0 => self::STATUS_LUNAS,
-            $this->tanggal_jatuh_tempo->isPast() => self::STATUS_MENUNGGAK,
+            $this->pembayaran->isNotEmpty() => self::STATUS_MENUNGGAK,
             default => self::STATUS_BELUM_BAYAR,
         };
 
