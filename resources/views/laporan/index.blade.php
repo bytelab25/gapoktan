@@ -1,5 +1,5 @@
-<x-app-layout title="Laporan Keuangan">
-    <h1 class="text-3xl font-bold text-slate-900">Laporan Keuangan</h1>
+<x-app-layout title="Laporan Gapoktan">
+    <h1 class="text-3xl font-bold text-slate-900">Laporan Gapoktan</h1>
 
     {{-- Bar filter: rentang tanggal / tahun, jenis laporan, lalu tombol buat. --}}
     <form method="GET" action="{{ route('laporan.index') }}" class="card mt-6 p-5"

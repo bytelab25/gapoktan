@@ -51,6 +51,7 @@ class RingkasanBeranda
         return [
             'saldoKas' => TransaksiKas::saldoTotal(),
             'saldoTalangan' => DanaTalangan::saldoTotal(),
+            'rincianTalangan' => $this->rincianTalangan(),
             'danaBeredar' => $belumLunas->sum(fn (Pinjaman $pinjaman) => $pinjaman->sisa_pokok),
             'lewatJatuhTempo' => $belumLunas->filter->lewatJatuhTempo()->values(),
             'jatuhTempoMendatang' => $this->jatuhTempoMendatang($belumLunas),
@@ -131,17 +132,35 @@ class RingkasanBeranda
     }
 
     /**
-     * Urutan sengaja lunas → berjalan → menunggak: hijau dan merah tidak
-     * boleh bersebelahan karena sulit dibedakan pembaca buta warna.
+     * Akumulasi dana talangan masuk per kelompok tani; otomatis bertambah
+     * setiap kali ada pencairan pinjaman baru.
+     *
+     * @return Collection<int, DanaTalangan>
+     */
+    private function rincianTalangan(): Collection
+    {
+        return DanaTalangan::query()
+            ->with('kelompokTani')
+            ->where('jenis', DanaTalangan::JENIS_MASUK)
+            ->whereNotNull('kelompok_tani_id')
+            ->selectRaw('kelompok_tani_id, SUM(jumlah) as total_masuk')
+            ->groupBy('kelompok_tani_id')
+            ->orderByDesc('total_masuk')
+            ->get();
+    }
+
+    /**
+     * Urutan sengaja lunas → sudah bayar/sebagian → belum bayar: hijau dan
+     * merah tidak boleh bersebelahan karena sulit dibedakan pembaca buta warna.
      *
      * @return list<array{kunci: string, label: string, jumlah: int, nominal: float}>
      */
     private function statusPinjaman(): array
     {
         $urutan = [
-            Pinjaman::STATUS_LUNAS => 'Lunas',
-            Pinjaman::STATUS_BELUM_BAYAR => 'Berjalan',
-            Pinjaman::STATUS_MENUNGGAK => 'Menunggak',
+            Pinjaman::STATUS_LUNAS => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_LUNAS],
+            Pinjaman::STATUS_MENUNGGAK => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_MENUNGGAK],
+            Pinjaman::STATUS_BELUM_BAYAR => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_BELUM_BAYAR],
         ];
 
         return collect($urutan)->map(function (string $label, string $status) {

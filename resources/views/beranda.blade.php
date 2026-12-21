@@ -28,17 +28,20 @@
                 'rute' => route('pinjaman.index'),
                 'warna' => 'from-amber-400 to-orange-500',
             ],
-            [
-                'label' => 'Laporan Keuangan Tahunan',
+        ];
+
+        if (Gate::allows('lihat-pengurus')) {
+            $kartu[] = [
+                'label' => 'Laporan Gapoktan',
                 'nilai' => 'Tahun '.now()->year,
                 'ikon' => 'laporan',
                 'rute' => route('laporan.index', ['jenis' => 'akhir_tahun', 'tahun' => now()->year]),
                 'warna' => 'from-rose-400 to-pink-600',
-            ],
-        ];
+            ];
+        }
     @endphp
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 {{ count($kartu) === 4 ? 'xl:grid-cols-4' : 'xl:grid-cols-3' }}">
         @foreach ($kartu as $item)
             <a href="{{ $item['rute'] }}"
                class="group relative flex flex-col overflow-hidden rounded-xl bg-gradient-to-br {{ $item['warna'] }} text-white shadow-card transition hover:-translate-y-0.5 hover:shadow-pop">
@@ -58,6 +61,59 @@
             </a>
         @endforeach
     </div>
+
+    {{-- Rincian akumulasi Dana Talangan masuk per kelompok tani --}}
+    <section class="card mt-6 overflow-hidden">
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 p-5">
+            <div class="flex items-start gap-3">
+                <x-icon name="talangan" class="mt-0.5 h-5 w-5 shrink-0 text-sky-600" />
+                <div>
+                    <h2 class="text-base font-semibold text-slate-900">Rincian Dana Talangan per Kelompok</h2>
+                    <p class="text-sm text-slate-500">Total kontribusi dana talangan masuk dari tiap kelompok tani (otomatis bertambah setiap ada pinjaman baru).</p>
+                </div>
+            </div>
+            <a href="{{ route('talangan.index') }}" class="shrink-0 text-sm font-semibold text-brand-700 hover:text-brand-800">Lihat detail</a>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="table-head">
+                    <tr>
+                        <th class="px-5 py-3 text-left">Nama Kelompok</th>
+                        <th class="px-5 py-3 text-right">Total Masuk (Rp)</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @forelse ($rincianTalangan as $baris)
+                        <tr class="hover:bg-slate-50/60">
+                            <td class="px-5 py-3 font-medium text-slate-900">
+                                {{ $baris->kelompokTani?->nama_kelompok ?? 'Tanpa Kelompok' }}
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums text-brand-700">
+                                {{ rupiah($baris->total_masuk) }}
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="2" class="px-5 py-6 text-center text-sm text-slate-400">
+                                Belum ada kontribusi dana talangan masuk dari kelompok tani.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+                @if ($rincianTalangan->isNotEmpty())
+                    <tfoot class="border-t border-slate-200 bg-slate-50/70">
+                        <tr>
+                            <td class="px-5 py-3 font-semibold text-slate-700">Total Kontribusi Kelompok</td>
+                            <td class="whitespace-nowrap px-5 py-3 text-right font-bold tabular-nums text-slate-900">
+                                {{ rupiah($rincianTalangan->sum('total_masuk')) }}
+                            </td>
+                        </tr>
+                    </tfoot>
+                @endif
+            </table>
+        </div>
+    </section>
 
     @if ($lewatJatuhTempo->isNotEmpty())
         <div class="card mt-6 overflow-hidden border-danger-100">
@@ -117,10 +173,10 @@
             $totalPinjaman = collect($statusPinjaman)->sum('jumlah');
             $warnaStatus = [
                 'lunas' => 'var(--status-baik)',
-                'belum_bayar' => 'var(--seri-1)',
-                'menunggak' => 'var(--status-kritis)',
+                'menunggak' => 'var(--seri-1)',
+                'belum_bayar' => 'var(--status-kritis)',
             ];
-            $ikonStatus = ['lunas' => 'centang', 'belum_bayar' => 'riwayat', 'menunggak' => 'segitiga-peringatan'];
+            $ikonStatus = ['lunas' => 'centang', 'menunggak' => 'riwayat', 'belum_bayar' => 'segitiga-peringatan'];
         @endphp
         <section class="card flex flex-col p-5">
             <div class="mb-4">

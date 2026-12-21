@@ -813,6 +813,168 @@ class RevisiKeuanganTest extends TestCase
             ->assertOk()->assertSee('2% × 2 bulan');
     }
 
+    public function test_filter_status_pinjaman_di_daftar_dan_detail_kelompok(): void
+    {
+        $belumBayar = $this->pinjaman();
+        $sebagian = $this->pinjaman();
+        $lunas = $this->pinjaman(['status' => Pinjaman::STATUS_LUNAS]);
+
+        $this->actingAs($this->pengguna())->post(route('pembayaran.store', $sebagian->kelompok_tani_id), [
+            'tanggal' => '2026-10-08',
+            'jumlah' => '100000',
+        ])->assertSessionHasNoErrors();
+
+        $this->get(route('pinjaman.index'))
+            ->assertOk()
+            ->assertSee('Sudah Bayar / Sebagian');
+
+        $this->get(route('pinjaman.index', ['status' => Pinjaman::STATUS_MENUNGGAK]))
+            ->assertOk()
+            ->assertViewHas('daftarKelompok', fn ($daftar) => $daftar->total() === 1
+                && $daftar->first()->id === $sebagian->kelompok_tani_id);
+
+        // Kelompok yang punya dua pinjaman berbeda status dapat disaring di halaman detailnya.
+        $lunasTambahan = $this->pinjaman([
+            'kelompok_tani_id' => $belumBayar->kelompok_tani_id,
+            'kode' => 'LP-LUNAS-UJI',
+            'status' => Pinjaman::STATUS_LUNAS,
+        ]);
+
+        $this->get(route('pinjaman.kelompok', [$belumBayar->kelompok_tani_id, 'status' => Pinjaman::STATUS_BELUM_BAYAR]))
+            ->assertOk()
+            ->assertSee($belumBayar->kode)
+            ->assertDontSee($lunasTambahan->kode);
+
+        $this->get(route('pinjaman.kelompok', [$belumBayar->kelompok_tani_id, 'status' => Pinjaman::STATUS_LUNAS]))
+            ->assertOk()
+            ->assertSee($lunasTambahan->kode)
+            ->assertDontSee($belumBayar->kode);
+
+        $this->assertSame(Pinjaman::STATUS_LUNAS, $lunas->fresh()->status);
+    }
+
+    public function test_beranda_menampilkan_rincian_dana_talangan_per_kelompok_dan_bertambah_saat_pinjaman_baru(): void
+    {
+        $this->modalKas(20000000);
+        $kelompokA = KelompokTani::create([
+            'kode' => 'KT-A', 'nama_kelompok' => 'Kelompok Mawar', 'nama_ketua' => 'A',
+            'nik_ketua' => '1234567890123456', 'no_hp' => '0811', 'alamat' => 'A',
+        ]);
+        $kelompokB = KelompokTani::create([
+            'kode' => 'KT-B', 'nama_kelompok' => 'Kelompok Melati', 'nama_ketua' => 'B',
+            'nik_ketua' => '1234567890123457', 'no_hp' => '0812', 'alamat' => 'B',
+        ]);
+
+        $pengurus = $this->pengguna();
+        $this->actingAs($pengurus)->post(route('pinjaman.store'), [
+            'kelompok_tani_id' => $kelompokA->id,
+            'tanggal_transaksi' => '2026-08-08',
+            'tanggal_jatuh_tempo' => '2026-12-08',
+            'jumlah_pinjaman' => '2000000',
+        ])->assertSessionHasNoErrors();
+
+        $this->post(route('pinjaman.store'), [
+            'kelompok_tani_id' => $kelompokB->id,
+            'tanggal_transaksi' => '2026-08-08',
+            'tanggal_jatuh_tempo' => '2026-12-08',
+            'jumlah_pinjaman' => '3000000',
+        ])->assertSessionHasNoErrors();
+
+        $this->get(route('beranda'))->assertOk()
+            ->assertSee('Rincian Dana Talangan per Kelompok')
+            ->assertSeeInOrder(['Kelompok Melati', rupiah(30000), 'Kelompok Mawar', rupiah(20000)]);
+
+        // Setelah menyetor sebagian, Kelompok Mawar meminjam lagi: rinciannya otomatis bertambah.
+        $this->post(route('pembayaran.store', $kelompokA->id), [
+            'tanggal' => '2026-10-08',
+            'jumlah' => '100000',
+        ])->assertSessionHasNoErrors();
+
+        $this->post(route('pinjaman.store'), [
+            'kelompok_tani_id' => $kelompokA->id,
+            'tanggal_transaksi' => '2026-10-08',
+            'tanggal_jatuh_tempo' => '2027-02-08',
+            'jumlah_pinjaman' => '4000000',
+        ])->assertSessionHasNoErrors();
+
+        $this->get(route('beranda'))->assertOk()
+            ->assertSeeInOrder(['Kelompok Mawar', rupiah(60000), 'Kelompok Melati', rupiah(30000)]);
+    }
+
+    public function test_laporan_gapoktan_hanya_bisa_diakses_pengurus_dan_ditolak_403_untuk_poktan(): void
+    {
+        foreach ([User::ROLE_KETUA, User::ROLE_BENDAHARA, User::ROLE_SEKRETARIS] as $role) {
+            $this->actingAs($this->pengguna($role))
+                ->get(route('beranda'))
+                ->assertOk()
+                ->assertSee('Laporan Gapoktan');
+
+            $this->get(route('laporan.index'))
+                ->assertOk()
+                ->assertSee('Laporan Gapoktan');
+        }
+
+        $poktan = $this->pengguna(User::ROLE_USER);
+        $this->actingAs($poktan)
+            ->get(route('beranda'))
+            ->assertOk()
+            ->assertDontSee('Laporan Gapoktan');
+
+        $this->get(route('laporan.index'))->assertForbidden();
+        $this->get(route('laporan.unduh', ['jenis' => 'akhir_tahun', 'tahun' => 2026]))->assertForbidden();
+    }
+
+    public function test_kelompok_tani_alumni_nonaktif_tidak_muncul_di_form_pinjaman_baru_dan_riwayat_tetap_ada(): void
+    {
+        $this->modalKas();
+        $aktif = KelompokTani::create([
+            'kode' => 'KT-AKTIF', 'nama_kelompok' => 'Kelompok Subur Aktif', 'nama_ketua' => 'Ketua A',
+            'nik_ketua' => '1234567890123456', 'no_hp' => '0811', 'alamat' => 'A',
+        ]);
+        $alumni = KelompokTani::create([
+            'kode' => 'KT-ALUMNI', 'nama_kelompok' => 'Kelompok Lama Alumni', 'nama_ketua' => 'Ketua B',
+            'nik_ketua' => '1234567890123457', 'no_hp' => '0812', 'alamat' => 'B',
+        ]);
+        $pinjamanLama = $this->pinjaman(['kelompok_tani_id' => $alumni->id, 'status' => Pinjaman::STATUS_LUNAS]);
+
+        $pengurus = $this->pengguna();
+        $this->actingAs($pengurus)
+            ->patch(route('kelompok.status', $alumni))
+            ->assertRedirect();
+
+        $this->assertFalse($alumni->fresh()->aktif);
+
+        $this->get(route('kelompok.index'))
+            ->assertOk()
+            ->assertSee('Alumni / Nonaktif');
+
+        $this->get(route('kelompok.index', ['status' => 'aktif']))
+            ->assertOk()
+            ->assertSee('Kelompok Subur Aktif')
+            ->assertDontSee('Kelompok Lama Alumni');
+
+        $this->get(route('kelompok.index', ['status' => 'nonaktif']))
+            ->assertOk()
+            ->assertSee('Kelompok Lama Alumni')
+            ->assertDontSee('Kelompok Subur Aktif');
+
+        // Form tambah pinjaman baru hanya menampilkan kelompok aktif.
+        $this->get(route('pinjaman.create'))
+            ->assertOk()
+            ->assertSee('Kelompok Subur Aktif')
+            ->assertDontSee('Kelompok Lama Alumni');
+
+        // Pengajuan paksa lewat POST juga ditolak, sementara riwayat pinjaman lama tetap utuh.
+        $this->post(route('pinjaman.store'), [
+            'kelompok_tani_id' => $alumni->id,
+            'tanggal_transaksi' => '2026-10-08',
+            'tanggal_jatuh_tempo' => '2027-02-08',
+            'jumlah_pinjaman' => '1000000',
+        ])->assertSessionHasErrors('kelompok_tani_id');
+
+        $this->assertModelExists($pinjamanLama);
+    }
+
     private function pengguna(string $role = User::ROLE_SEKRETARIS): User
     {
         return User::factory()->create(['username' => Str::uuid()->toString(), 'role' => $role]);

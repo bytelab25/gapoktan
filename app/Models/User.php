@@ -105,9 +105,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Menu pengurus (Pengguna dan Kelompok Tani). Role "user" adalah ketua
-     * kelompok tani yang membuka dari HP, jadi ia hanya diberi menu yang
-     * tampil di beranda: kas, pinjaman, dana talangan, dan laporan.
+     * Menu pengurus (Pengguna, Kelompok Tani, dan Laporan Gapoktan). Role "user"
+     * adalah Poktan yang hanya diberi menu umum: beranda, kas, pinjaman, dan dana talangan.
      */
     public function bisaLihatMenuPengurus(): bool
     {
