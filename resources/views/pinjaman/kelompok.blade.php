@@ -17,7 +17,9 @@
                                class="block px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50">Buat Pinjaman</a>
                         @else
                             <span class="block px-4 py-2.5 text-sm text-slate-400"
-                                  title="{{ $kelompok->pesanTidakBisaMeminjam() }}">Buat Pinjaman (ada pinjaman belum bayar)</span>
+                                  title="{{ $kelompok->pesanTidakBisaMeminjam() }}">
+                                Buat Pinjaman ({{ ! $kelompok->aktif ? 'alumni / nonaktif' : 'ada pinjaman belum bayar' }})
+                            </span>
                         @endif
                         @if ($kelompok->status_pinjaman !== \App\Models\Pinjaman::STATUS_LUNAS)
                             <a href="{{ route('pembayaran.create', $kelompok) }}"
@@ -44,11 +46,18 @@
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
             <h2 class="text-lg font-semibold text-slate-900">Daftar Transaksi</h2>
 
-            <form method="GET">
+            <form method="GET" class="flex flex-wrap items-center gap-3">
                 <select name="jenis" onchange="this.form.submit()" class="input-field w-48 py-2 text-sm">
                     <option value="">Semua Transaksi</option>
                     <option value="pinjaman" @selected($jenis === 'pinjaman')>Pinjaman</option>
                     <option value="setoran" @selected($jenis === 'setoran')>Pembayaran</option>
+                </select>
+
+                <select name="status" onchange="this.form.submit()" class="input-field w-56 py-2 text-sm">
+                    <option value="">Semua Status</option>
+                    @foreach (\App\Models\Pinjaman::LABEL_STATUS as $nilai => $label)
+                        <option value="{{ $nilai }}" @selected(($status ?? request('status')) === $nilai)>{{ $label }}</option>
+                    @endforeach
                 </select>
             </form>
         </div>

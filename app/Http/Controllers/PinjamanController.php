@@ -62,18 +62,22 @@ class PinjamanController extends Controller
     {
         $kelompok->load(['pinjaman' => fn ($query) => $query->with('pembayaran')->orderBy('tanggal_transaksi')->orderBy('id')]);
         $jenis = $request->string('jenis')->trim()->value();
+        $status = $request->string('status')->trim()->value();
 
-        $pinjaman = $kelompok->pinjaman->map(fn (Pinjaman $pinjaman) => [
-            'jenis' => 'pinjaman',
-            'tanggal' => $pinjaman->tanggal_transaksi,
-            'urutan' => $pinjaman->created_at,
-            'kode' => $pinjaman->kode,
-            'deskripsi' => $pinjaman->deskripsi,
-            'jumlah' => (float) $pinjaman->jumlah_pinjaman,
-            'pinjaman' => $pinjaman,
-        ]);
+        $pinjaman = $kelompok->pinjaman
+            ->when($status, fn ($daftar) => $daftar->where('status', $status))
+            ->map(fn (Pinjaman $pinjaman) => [
+                'jenis' => 'pinjaman',
+                'tanggal' => $pinjaman->tanggal_transaksi,
+                'urutan' => $pinjaman->created_at,
+                'kode' => $pinjaman->kode,
+                'deskripsi' => $pinjaman->deskripsi,
+                'jumlah' => (float) $pinjaman->jumlah_pinjaman,
+                'pinjaman' => $pinjaman,
+            ])
+            ->values();
 
-        $setoran = $kelompok->pinjaman
+        $semuaSetoran = $kelompok->pinjaman
             ->flatMap(fn (Pinjaman $pinjaman) => $pinjaman->pembayaran->each->setRelation('pinjaman', $pinjaman))
             ->groupBy(fn ($baris) => $baris->kode_setoran ?? $baris->kode)
             ->map(fn ($grup, $kode) => [
@@ -89,20 +93,27 @@ class PinjamanController extends Controller
             ])
             ->values();
 
+        $setoran = $semuaSetoran
+            ->when($status, fn ($daftar) => $daftar->filter(
+                fn (array $baris) => $baris['baris']->contains(fn ($b) => $b->pinjaman->status === $status)
+            ))
+            ->values();
+
         $layanan = new SetoranPinjaman($kelompok);
 
         return view('pinjaman.kelompok', [
             'jenis' => $jenis,
+            'status' => $status,
             'kelompok' => $kelompok,
             'daftarTransaksi' => (match ($jenis) {
                 'pinjaman' => $pinjaman,
                 'setoran' => $setoran,
-                default => $pinjaman->concat($setoran),
+                default => $status !== '' ? $pinjaman : $pinjaman->concat($setoran),
             })->sortByDesc(fn (array $baris) => $baris['tanggal']->format('Ymd').$baris['urutan']?->format('YmdHis'))->values(),
             'totalPinjaman' => (float) $kelompok->pinjaman->sum('jumlah_pinjaman'),
             'totalSisaPokok' => $kelompok->total_pinjaman,
             'totalBunga' => $layanan->totalBungaTerhutang(),
-            'totalSetoran' => (float) $setoran->sum('jumlah'),
+            'totalSetoran' => (float) $semuaSetoran->sum('jumlah'),
         ]);
     }
 
@@ -196,7 +207,7 @@ class PinjamanController extends Controller
             return redirect()->route('pinjaman.show', $pinjaman)->with('gagal', $this->pesanTerkunci());
         }
 
-        return view('pinjaman.edit', [...$this->dataForm(), 'pinjaman' => $pinjaman]);
+        return view('pinjaman.edit', [...$this->dataForm($pinjaman), 'pinjaman' => $pinjaman]);
     }
 
     public function update(Request $request, Pinjaman $pinjaman): RedirectResponse
@@ -294,14 +305,22 @@ class PinjamanController extends Controller
     }
 
     /**
+     * Hanya kelompok berstatus Aktif yang ditampilkan di form tambah pinjaman
+     * baru; saat menyunting pinjaman lama, kelompok asalnya tetap disertakan.
+     *
      * @return array<string, mixed>
      */
-    private function dataForm(): array
+    private function dataForm(?Pinjaman $pinjaman = null): array
     {
         $pengaturan = Pengaturan::ambil();
 
         return [
-            'daftarKelompok' => KelompokTani::with('pinjaman.pembayaran')->orderBy('nama_kelompok')->get(),
+            'daftarKelompok' => KelompokTani::query()
+                ->aktif()
+                ->when($pinjaman, fn ($query) => $query->orWhere('id', $pinjaman->kelompok_tani_id))
+                ->with('pinjaman.pembayaran')
+                ->orderBy('nama_kelompok')
+                ->get(),
             'pengaturan' => $pengaturan,
             'persenPotongan' => (float) $pengaturan->potongan_operasional + (float) $pengaturan->potongan_dana_talangan,
         ];

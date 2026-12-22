@@ -31,7 +31,7 @@
             <option value="">Pilih salah satu Kelompok Tani</option>
             @foreach ($daftarKelompok as $kelompok)
                 @php
-                    // Kelompok yang masih punya pinjaman belum bayar dikunci, kecuali kalau
+                    // Kelompok yang tidak bisa meminjam dikunci, kecuali kalau
                     // pinjaman ini memang miliknya (sedang disunting).
                     $terkunci = ! $kelompok->bisaMengajukanPinjaman()
                         && $pinjaman?->kelompok_tani_id !== $kelompok->id;
@@ -39,13 +39,17 @@
                 <option value="{{ $kelompok->id }}" @disabled($terkunci)
                     @selected(old('kelompok_tani_id', $pinjaman?->kelompok_tani_id ?? request('kelompok')) == $kelompok->id)>
                     {{ $kelompok->nama_kelompok }} — {{ $kelompok->nama_ketua }}
-                    @if ($terkunci) (ada pinjaman belum bayar) @endif
+                    @if (! $kelompok->aktif)
+                        (Alumni / Nonaktif)
+                    @elseif ($terkunci)
+                        (ada pinjaman belum bayar)
+                    @endif
                 </option>
             @endforeach
         </select>
         <p class="mt-1.5 text-xs text-slate-500">
-            Kelompok yang masih punya pinjaman berstatus Belum Bayar tidak bisa
-            mengajukan pinjaman baru.
+            Hanya kelompok tani berstatus Aktif yang ditampilkan untuk pengajuan pinjaman baru,
+            dan kelompok tidak boleh memiliki pinjaman berstatus Belum Bayar.
         </p>
         <x-input-error :messages="$errors->get('kelompok_tani_id')" class="mt-2" />
     </div>

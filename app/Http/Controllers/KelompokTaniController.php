@@ -14,18 +14,29 @@ class KelompokTaniController extends Controller
 {
     public function index(Request $request): View
     {
+        $cari = $request->string('cari')->trim()->value();
+        $status = $request->string('status')->trim()->value();
+
         $kelompok = KelompokTani::query()
             ->with('pinjaman.pembayaran')
-            ->when($request->string('cari')->trim()->value(), fn ($query, $cari) => $query
+            ->when($cari, fn ($query) => $query->where(fn ($sub) => $sub
                 ->where('nama_kelompok', 'like', "%{$cari}%")
-                ->orWhere('nama_ketua', 'like', "%{$cari}%"))
+                ->orWhere('nama_ketua', 'like', "%{$cari}%")))
+            ->when($status === 'aktif', fn ($query) => $query->aktif())
+            ->when($status === 'nonaktif', fn ($query) => $query->nonaktif())
             ->latest('id')
             ->paginate($request->integer('per_halaman', 10))
             ->withQueryString();
 
         return view('kelompok.index', [
             'daftarKelompok' => $kelompok,
-            'totalPinjaman' => $kelompok->sum('total_pinjaman'),
+            'status' => $status,
+            'totalPinjaman' => Pinjaman::with('pembayaran')
+                ->where('status', '!=', Pinjaman::STATUS_LUNAS)
+                ->get()
+                ->sum(fn (Pinjaman $pinjaman) => $pinjaman->sisa_pokok),
+            'jumlahAktif' => KelompokTani::aktif()->count(),
+            'jumlahNonaktif' => KelompokTani::nonaktif()->count(),
         ]);
     }
 
@@ -61,8 +72,11 @@ class KelompokTaniController extends Controller
 
     public function transaksi(Request $request, KelompokTani $kelompok): View
     {
+        $status = $request->string('status')->trim()->value();
+
         $pinjaman = $kelompok->pinjaman()
             ->with('pembayaran')
+            ->when($status, fn ($query) => $query->where('status', $status))
             ->latest('tanggal_transaksi')
             ->latest('id')
             ->paginate($request->integer('per_halaman', 10))
@@ -70,6 +84,7 @@ class KelompokTaniController extends Controller
 
         return view('kelompok.transaksi', [
             'kelompok' => $kelompok,
+            'status' => $status,
             'daftarPinjaman' => $pinjaman,
             // Hanya kewajiban yang belum terbayar: sisa pokok dan bunga terhutang hari ini.
             'totalPinjaman' => $kelompok->load('pinjaman.pembayaran')->total_pinjaman,
@@ -99,12 +114,27 @@ class KelompokTaniController extends Controller
             ->with('sukses', 'Data kelompok tani berhasil diperbarui.');
     }
 
+    public function ubahStatus(KelompokTani $kelompok): RedirectResponse
+    {
+        $kelompok->update(['aktif' => ! $kelompok->aktif]);
+
+        $labelStatus = $kelompok->aktif ? 'Aktif' : 'Alumni / Nonaktif';
+
+        LogAktivitas::catat(
+            LogAktivitas::TINDAKAN_SUNTING,
+            "Mengubah status kelompok tani {$kelompok->nama_kelompok} menjadi {$labelStatus}",
+            $kelompok->kode,
+        );
+
+        return back()->with('sukses', "Status {$kelompok->nama_kelompok} berhasil diubah menjadi {$labelStatus}.");
+    }
+
     public function destroy(KelompokTani $kelompok): RedirectResponse
     {
         // Riwayat keuangan kelompok harus tetap utuh, jadi penghapusan ditolak
-        // selama masih ada pinjaman yang tercatat.
-        if ($kelompok->pinjaman()->exists()) {
-            return back()->with('gagal', 'Kelompok tani tidak bisa dihapus karena masih punya riwayat pinjaman.');
+        // selama masih ada pinjaman atau transaksi yang tercatat.
+        if ($kelompok->pinjaman()->exists() || $kelompok->danaTalangan()->exists() || $kelompok->transaksiKas()->exists()) {
+            return back()->with('gagal', 'Kelompok tani tidak bisa dihapus karena masih punya riwayat transaksi. Gunakan tombol Nonaktifkan agar menjadi Alumni / Nonaktif.');
         }
 
         $nama = $kelompok->nama_kelompok;

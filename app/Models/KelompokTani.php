@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -43,6 +44,24 @@ class KelompokTani extends Model
     public function transaksiKas(): HasMany
     {
         return $this->hasMany(TransaksiKas::class);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeAktif(Builder $query): Builder
+    {
+        return $query->where('aktif', true);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeNonaktif(Builder $query): Builder
+    {
+        return $query->where('aktif', false);
     }
 
     /**
@@ -91,18 +110,20 @@ class KelompokTani extends Model
     }
 
     /**
-     * Selama masih ada satu pinjaman berstatus belum bayar, kelompok tidak
-     * boleh menambah pinjaman baru. Dicek per pinjaman, bukan dari status
-     * kelompok, karena status kelompok sudah "menunggak" begitu salah satu
-     * pinjaman dibayar sebagian.
+     * Kelompok berstatus Alumni / Nonaktif atau yang masih punya satu pinjaman
+     * berstatus belum bayar tidak boleh menambah pinjaman baru.
      */
     public function bisaMengajukanPinjaman(): bool
     {
-        return $this->pinjamanBelumDibayar()->isEmpty();
+        return $this->aktif && $this->pinjamanBelumDibayar()->isEmpty();
     }
 
     public function pesanTidakBisaMeminjam(): string
     {
+        if (! $this->aktif) {
+            return $this->nama_kelompok.' berstatus Alumni / Nonaktif, jadi tidak bisa mengajukan pinjaman baru.';
+        }
+
         return $this->nama_kelompok.' masih punya pinjaman berstatus Belum Bayar ('
             .$this->pinjamanBelumDibayar()->pluck('kode')->implode(', ')
             .'), jadi belum bisa mengajukan pinjaman baru.';

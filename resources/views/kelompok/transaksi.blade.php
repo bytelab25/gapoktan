@@ -8,10 +8,14 @@
                     <x-icon name="kas" class="h-4 w-4" />
                     Bayar Pinjaman
                 </a>
-                <a href="{{ route('pinjaman.create', ['kelompok' => $kelompok->id]) }}" class="btn-primary">
-                    <x-icon name="plus" class="h-4 w-4" />
-                    Buat Pinjaman
-                </a>
+                @if ($kelompok->aktif)
+                    <a href="{{ route('pinjaman.create', ['kelompok' => $kelompok->id]) }}" class="btn-primary">
+                        <x-icon name="plus" class="h-4 w-4" />
+                        Buat Pinjaman
+                    </a>
+                @else
+                    <span class="chip-mati" title="{{ $kelompok->pesanTidakBisaMeminjam() }}">Alumni / Nonaktif</span>
+                @endif
             @endcan
         </x-slot:aksi>
     </x-page-header>
@@ -24,8 +28,17 @@
     </div>
 
     <div class="card overflow-hidden">
-        <div class="border-b border-slate-200 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
             <h2 class="text-lg font-semibold text-slate-900">Data Pinjaman {{ $kelompok->nama_kelompok }}</h2>
+
+            <form method="GET">
+                <select name="status" onchange="this.form.submit()" class="input-field w-56 py-2 text-sm">
+                    <option value="">Semua Status</option>
+                    @foreach (\App\Models\Pinjaman::LABEL_STATUS as $nilai => $label)
+                        <option value="{{ $nilai }}" @selected(($status ?? request('status')) === $nilai)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </form>
         </div>
 
         <div class="overflow-x-auto">

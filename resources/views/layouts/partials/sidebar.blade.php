@@ -8,7 +8,8 @@
         ['rute' => 'talangan.index','aktif' => 'talangan.*',      'ikon' => 'talangan',  'label' => 'Dana Talangan'],
         ['rute' => 'kelompok.index','aktif' => 'kelompok.*',      'ikon' => 'kelompok',  'label' => 'Kelompok Tani',
          'izin' => 'lihat-pengurus'],
-        ['rute' => 'laporan.index', 'aktif' => 'laporan.*',       'ikon' => 'laporan',   'label' => 'Laporan Keuangan'],
+        ['rute' => 'laporan.index', 'aktif' => 'laporan.*',       'ikon' => 'laporan',   'label' => 'Laporan Gapoktan',
+         'izin' => 'lihat-pengurus'],
     ])->filter(fn (array $item) => ! isset($item['izin']) || Gate::allows($item['izin']));
 @endphp
 

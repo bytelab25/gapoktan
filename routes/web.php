@@ -34,6 +34,7 @@ Route::middleware('auth')->group(function () {
         Route::put('pembayaran/{pembayaran}', [PembayaranPinjamanController::class, 'update'])->name('pembayaran.update');
         Route::delete('pembayaran/{pembayaran}', [PembayaranPinjamanController::class, 'destroy'])->name('pembayaran.destroy');
 
+        Route::patch('kelompok/{kelompok}/status', [KelompokTaniController::class, 'ubahStatus'])->name('kelompok.status');
         Route::resource('kelompok', KelompokTaniController::class)->except(['index', 'show']);
         Route::resource('kas', KasController::class)->except(['index', 'show'])->parameters(['kas' => 'kas']);
         Route::resource('pinjaman', PinjamanController::class)->except(['index', 'show']);
@@ -58,13 +59,16 @@ Route::middleware('auth')->group(function () {
     });
 
     /*
-     * Menu pengurus. Ketua boleh melihat, pengguna biasa tidak.
+     * Menu pengurus (Ketua, Bendahara, Sekretaris). Akun Poktan ("user") ditolak 403.
      */
     Route::middleware('can:lihat-pengurus')->group(function () {
         Route::resource('pengguna', PenggunaController::class)->only(['index', 'show']);
 
         Route::get('kelompok/{kelompok}/transaksi', [KelompokTaniController::class, 'transaksi'])->name('kelompok.transaksi');
         Route::resource('kelompok', KelompokTaniController::class)->only(['index', 'show']);
+
+        Route::get('laporan', [LaporanController::class, 'index'])->name('laporan.index');
+        Route::get('laporan/unduh', [LaporanController::class, 'unduh'])->name('laporan.unduh');
     });
 
     /*
@@ -77,9 +81,6 @@ Route::middleware('auth')->group(function () {
      * Sisanya boleh dilihat semua role, termasuk "user".
      */
     Route::get('beranda', BerandaController::class)->name('beranda');
-
-    Route::get('laporan', [LaporanController::class, 'index'])->name('laporan.index');
-    Route::get('laporan/unduh', [LaporanController::class, 'unduh'])->name('laporan.unduh');
 
     Route::get('profil', [ProfilController::class, 'show'])->name('profil.show');
     Route::get('profil/sunting', [ProfilController::class, 'edit'])->name('profil.edit');
