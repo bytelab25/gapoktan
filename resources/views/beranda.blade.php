@@ -173,10 +173,10 @@
             $totalPinjaman = collect($statusPinjaman)->sum('jumlah');
             $warnaStatus = [
                 'lunas' => 'var(--status-baik)',
-                'menunggak' => 'var(--seri-1)',
-                'belum_bayar' => 'var(--status-kritis)',
+                'belum_bayar' => 'var(--seri-1)',
+                'menunggak' => 'var(--status-kritis)',
             ];
-            $ikonStatus = ['lunas' => 'centang', 'menunggak' => 'riwayat', 'belum_bayar' => 'segitiga-peringatan'];
+            $ikonStatus = ['lunas' => 'centang', 'belum_bayar' => 'riwayat', 'menunggak' => 'segitiga-peringatan'];
         @endphp
         <section class="card flex flex-col p-5">
             <div class="mb-4">

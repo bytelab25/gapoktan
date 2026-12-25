@@ -14,7 +14,7 @@
     <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <x-stat-card label="Total Pinjaman Berjalan" :nilai="rupiah($totalPinjaman)" ikon="bank" />
         <x-stat-card label="Kelompok Aktif" :nilai="$jumlahAktif" ikon="kelompok" warna="biru" />
-        <x-stat-card label="Alumni / Nonaktif" :nilai="$jumlahNonaktif" ikon="riwayat" warna="kuning" />
+        <x-stat-card label="Kelompok Nonaktif" :nilai="$jumlahNonaktif" ikon="riwayat" warna="kuning" />
     </div>
 
     <div class="card overflow-hidden">
@@ -31,10 +31,10 @@
                            class="input-field w-64 py-2 pl-9 text-sm">
                 </div>
 
-                <select name="status" onchange="this.form.submit()" class="input-field w-48 py-2 text-sm">
+                <select name="status" onchange="this.form.submit()" class="input-field w-44 py-2 text-sm">
                     <option value="">Semua Status</option>
                     <option value="aktif" @selected(($status ?? request('status')) === 'aktif')>Aktif</option>
-                    <option value="nonaktif" @selected(($status ?? request('status')) === 'nonaktif')>Alumni / Nonaktif</option>
+                    <option value="nonaktif" @selected(($status ?? request('status')) === 'nonaktif')>Nonaktif</option>
                 </select>
             </form>
         </div>
@@ -75,14 +75,14 @@
                                 @if ($kelompok->aktif)
                                     <span class="badge bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20">Aktif</span>
                                 @else
-                                    <span class="badge bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/20">Alumni / Nonaktif</span>
+                                    <span class="badge bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/20">Nonaktif</span>
                                 @endif
                             </td>
                             @can('kelola')
                                 <td class="whitespace-nowrap px-6 py-4 text-right" onclick="event.stopPropagation()">
                                     @if ($kelompok->aktif)
                                         <form method="POST" action="{{ route('kelompok.status', $kelompok) }}" class="inline"
-                                              onsubmit="return konfirmasiAksi(this, 'Nonaktifkan kelompok ini?', @js('Kelompok ' . $kelompok->nama_kelompok . ' akan diberi status Alumni / Nonaktif dan tidak dapat mengajukan pinjaman baru. Riwayat pinjaman serta laporan tetap tersimpan.'), 'Ya, nonaktifkan')">
+                                              onsubmit="return konfirmasiAksi(this, 'Nonaktifkan kelompok ini?', @js('Kelompok ' . $kelompok->nama_kelompok . ' akan diberi status Nonaktif dan tidak dapat mengajukan pinjaman baru. Riwayat pinjaman serta laporan tetap tersimpan.'), 'Ya, nonaktifkan')">
                                             @csrf
                                             @method('PATCH')
                                             <button type="submit" class="btn-ghost btn-sm text-danger-600 hover:border-danger-200 hover:bg-danger-50">

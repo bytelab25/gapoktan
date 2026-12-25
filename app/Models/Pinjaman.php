@@ -26,7 +26,7 @@ class Pinjaman extends Model
 
     public const LABEL_STATUS = [
         self::STATUS_BELUM_BAYAR => 'Belum Bayar',
-        self::STATUS_MENUNGGAK => 'Sudah Bayar / Sebagian',
+        self::STATUS_MENUNGGAK => 'Menunggak',
         self::STATUS_LUNAS => 'Lunas',
     ];
 

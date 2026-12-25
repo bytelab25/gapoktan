@@ -826,7 +826,7 @@ class RevisiKeuanganTest extends TestCase
 
         $this->get(route('pinjaman.index'))
             ->assertOk()
-            ->assertSee('Sudah Bayar / Sebagian');
+            ->assertSee('Menunggak');
 
         $this->get(route('pinjaman.index', ['status' => Pinjaman::STATUS_MENUNGGAK]))
             ->assertOk()
@@ -924,49 +924,49 @@ class RevisiKeuanganTest extends TestCase
         $this->get(route('laporan.unduh', ['jenis' => 'akhir_tahun', 'tahun' => 2026]))->assertForbidden();
     }
 
-    public function test_kelompok_tani_alumni_nonaktif_tidak_muncul_di_form_pinjaman_baru_dan_riwayat_tetap_ada(): void
+    public function test_kelompok_tani_nonaktif_tidak_muncul_di_form_pinjaman_baru_dan_riwayat_tetap_ada(): void
     {
         $this->modalKas();
         $aktif = KelompokTani::create([
             'kode' => 'KT-AKTIF', 'nama_kelompok' => 'Kelompok Subur Aktif', 'nama_ketua' => 'Ketua A',
             'nik_ketua' => '1234567890123456', 'no_hp' => '0811', 'alamat' => 'A',
         ]);
-        $alumni = KelompokTani::create([
-            'kode' => 'KT-ALUMNI', 'nama_kelompok' => 'Kelompok Lama Alumni', 'nama_ketua' => 'Ketua B',
+        $nonaktif = KelompokTani::create([
+            'kode' => 'KT-NONAKTIF', 'nama_kelompok' => 'Kelompok Lama Nonaktif', 'nama_ketua' => 'Ketua B',
             'nik_ketua' => '1234567890123457', 'no_hp' => '0812', 'alamat' => 'B',
         ]);
-        $pinjamanLama = $this->pinjaman(['kelompok_tani_id' => $alumni->id, 'status' => Pinjaman::STATUS_LUNAS]);
+        $pinjamanLama = $this->pinjaman(['kelompok_tani_id' => $nonaktif->id, 'status' => Pinjaman::STATUS_LUNAS]);
 
         $pengurus = $this->pengguna();
         $this->actingAs($pengurus)
-            ->patch(route('kelompok.status', $alumni))
+            ->patch(route('kelompok.status', $nonaktif))
             ->assertRedirect();
 
-        $this->assertFalse($alumni->fresh()->aktif);
+        $this->assertFalse($nonaktif->fresh()->aktif);
 
         $this->get(route('kelompok.index'))
             ->assertOk()
-            ->assertSee('Alumni / Nonaktif');
+            ->assertSee('Nonaktif');
 
         $this->get(route('kelompok.index', ['status' => 'aktif']))
             ->assertOk()
             ->assertSee('Kelompok Subur Aktif')
-            ->assertDontSee('Kelompok Lama Alumni');
+            ->assertDontSee('Kelompok Lama Nonaktif');
 
         $this->get(route('kelompok.index', ['status' => 'nonaktif']))
             ->assertOk()
-            ->assertSee('Kelompok Lama Alumni')
+            ->assertSee('Kelompok Lama Nonaktif')
             ->assertDontSee('Kelompok Subur Aktif');
 
         // Form tambah pinjaman baru hanya menampilkan kelompok aktif.
         $this->get(route('pinjaman.create'))
             ->assertOk()
             ->assertSee('Kelompok Subur Aktif')
-            ->assertDontSee('Kelompok Lama Alumni');
+            ->assertDontSee('Kelompok Lama Nonaktif');
 
         // Pengajuan paksa lewat POST juga ditolak, sementara riwayat pinjaman lama tetap utuh.
         $this->post(route('pinjaman.store'), [
-            'kelompok_tani_id' => $alumni->id,
+            'kelompok_tani_id' => $nonaktif->id,
             'tanggal_transaksi' => '2026-10-08',
             'tanggal_jatuh_tempo' => '2027-02-08',
             'jumlah_pinjaman' => '1000000',
