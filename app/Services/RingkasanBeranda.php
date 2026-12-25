@@ -150,8 +150,8 @@ class RingkasanBeranda
     }
 
     /**
-     * Urutan sengaja lunas → sudah bayar/sebagian → belum bayar: hijau dan
-     * merah tidak boleh bersebelahan karena sulit dibedakan pembaca buta warna.
+     * Urutan sengaja lunas → belum bayar → menunggak: hijau dan merah tidak
+     * boleh bersebelahan karena sulit dibedakan pembaca buta warna.
      *
      * @return list<array{kunci: string, label: string, jumlah: int, nominal: float}>
      */
@@ -159,8 +159,8 @@ class RingkasanBeranda
     {
         $urutan = [
             Pinjaman::STATUS_LUNAS => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_LUNAS],
-            Pinjaman::STATUS_MENUNGGAK => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_MENUNGGAK],
             Pinjaman::STATUS_BELUM_BAYAR => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_BELUM_BAYAR],
+            Pinjaman::STATUS_MENUNGGAK => Pinjaman::LABEL_STATUS[Pinjaman::STATUS_MENUNGGAK],
         ];
 
         return collect($urutan)->map(function (string $label, string $status) {

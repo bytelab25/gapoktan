@@ -118,7 +118,7 @@ class KelompokTaniController extends Controller
     {
         $kelompok->update(['aktif' => ! $kelompok->aktif]);
 
-        $labelStatus = $kelompok->aktif ? 'Aktif' : 'Alumni / Nonaktif';
+        $labelStatus = $kelompok->aktif ? 'Aktif' : 'Nonaktif';
 
         LogAktivitas::catat(
             LogAktivitas::TINDAKAN_SUNTING,
@@ -134,7 +134,7 @@ class KelompokTaniController extends Controller
         // Riwayat keuangan kelompok harus tetap utuh, jadi penghapusan ditolak
         // selama masih ada pinjaman atau transaksi yang tercatat.
         if ($kelompok->pinjaman()->exists() || $kelompok->danaTalangan()->exists() || $kelompok->transaksiKas()->exists()) {
-            return back()->with('gagal', 'Kelompok tani tidak bisa dihapus karena masih punya riwayat transaksi. Gunakan tombol Nonaktifkan agar menjadi Alumni / Nonaktif.');
+            return back()->with('gagal', 'Kelompok tani tidak bisa dihapus karena masih punya riwayat transaksi. Gunakan tombol Nonaktifkan agar berstatus Nonaktif.');
         }
 
         $nama = $kelompok->nama_kelompok;

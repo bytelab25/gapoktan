@@ -31,7 +31,7 @@
                            class="input-field w-56 py-2 pl-9 text-sm">
                 </div>
 
-                <select name="status" onchange="this.form.submit()" class="input-field w-56 py-2 text-sm">
+                <select name="status" onchange="this.form.submit()" class="input-field w-44 py-2 text-sm">
                     <option value="">Semua Status</option>
                     @foreach (\App\Models\Pinjaman::LABEL_STATUS as $nilai => $label)
                         <option value="{{ $nilai }}" @selected(request('status') === $nilai)>{{ $label }}</option>

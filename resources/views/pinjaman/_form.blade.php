@@ -40,7 +40,7 @@
                     @selected(old('kelompok_tani_id', $pinjaman?->kelompok_tani_id ?? request('kelompok')) == $kelompok->id)>
                     {{ $kelompok->nama_kelompok }} — {{ $kelompok->nama_ketua }}
                     @if (! $kelompok->aktif)
-                        (Alumni / Nonaktif)
+                        (Nonaktif)
                     @elseif ($terkunci)
                         (ada pinjaman belum bayar)
                     @endif

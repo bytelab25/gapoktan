@@ -18,7 +18,7 @@
                         @else
                             <span class="block px-4 py-2.5 text-sm text-slate-400"
                                   title="{{ $kelompok->pesanTidakBisaMeminjam() }}">
-                                Buat Pinjaman ({{ ! $kelompok->aktif ? 'alumni / nonaktif' : 'ada pinjaman belum bayar' }})
+                                Buat Pinjaman ({{ ! $kelompok->aktif ? 'kelompok nonaktif' : 'ada pinjaman belum bayar' }})
                             </span>
                         @endif
                         @if ($kelompok->status_pinjaman !== \App\Models\Pinjaman::STATUS_LUNAS)
@@ -53,7 +53,7 @@
                     <option value="setoran" @selected($jenis === 'setoran')>Pembayaran</option>
                 </select>
 
-                <select name="status" onchange="this.form.submit()" class="input-field w-56 py-2 text-sm">
+                <select name="status" onchange="this.form.submit()" class="input-field w-44 py-2 text-sm">
                     <option value="">Semua Status</option>
                     @foreach (\App\Models\Pinjaman::LABEL_STATUS as $nilai => $label)
                         <option value="{{ $nilai }}" @selected(($status ?? request('status')) === $nilai)>{{ $label }}</option>

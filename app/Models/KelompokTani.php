@@ -110,7 +110,7 @@ class KelompokTani extends Model
     }
 
     /**
-     * Kelompok berstatus Alumni / Nonaktif atau yang masih punya satu pinjaman
+     * Kelompok berstatus Nonaktif atau yang masih punya satu pinjaman
      * berstatus belum bayar tidak boleh menambah pinjaman baru.
      */
     public function bisaMengajukanPinjaman(): bool
@@ -121,7 +121,7 @@ class KelompokTani extends Model
     public function pesanTidakBisaMeminjam(): string
     {
         if (! $this->aktif) {
-            return $this->nama_kelompok.' berstatus Alumni / Nonaktif, jadi tidak bisa mengajukan pinjaman baru.';
+            return $this->nama_kelompok.' berstatus Nonaktif, jadi tidak bisa mengajukan pinjaman baru.';
         }
 
         return $this->nama_kelompok.' masih punya pinjaman berstatus Belum Bayar ('

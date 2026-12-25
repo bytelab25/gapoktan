@@ -15,7 +15,7 @@
                 @if ($kelompok->aktif)
                     <span class="badge bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-600/20">Aktif</span>
                 @else
-                    <span class="badge bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/20">Alumni / Nonaktif</span>
+                    <span class="badge bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-500/20">Nonaktif</span>
                 @endif
                 @if ($kelompok->pinjaman->isNotEmpty())
                     <x-status-badge :status="$kelompok->status_pinjaman" />
@@ -41,7 +41,7 @@
             <div class="mt-8 flex flex-wrap justify-end gap-3">
                 @if ($kelompok->aktif)
                     <form method="POST" action="{{ route('kelompok.status', $kelompok) }}" class="inline"
-                          onsubmit="return konfirmasiAksi(this, 'Nonaktifkan kelompok ini?', @js('Kelompok ' . $kelompok->nama_kelompok . ' akan diberi status Alumni / Nonaktif dan tidak dapat mengajukan pinjaman baru. Riwayat pinjaman serta laporan tetap tersimpan.'), 'Ya, nonaktifkan')">
+                          onsubmit="return konfirmasiAksi(this, 'Nonaktifkan kelompok ini?', @js('Kelompok ' . $kelompok->nama_kelompok . ' akan diberi status Nonaktif dan tidak dapat mengajukan pinjaman baru. Riwayat pinjaman serta laporan tetap tersimpan.'), 'Ya, nonaktifkan')">
                         @csrf
                         @method('PATCH')
                         <button type="submit" class="btn-ghost text-danger-600 hover:border-danger-200 hover:bg-danger-50">

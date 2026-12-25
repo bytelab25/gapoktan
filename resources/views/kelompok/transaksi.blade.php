@@ -14,7 +14,7 @@
                         Buat Pinjaman
                     </a>
                 @else
-                    <span class="chip-mati" title="{{ $kelompok->pesanTidakBisaMeminjam() }}">Alumni / Nonaktif</span>
+                    <span class="chip-mati" title="{{ $kelompok->pesanTidakBisaMeminjam() }}">Nonaktif</span>
                 @endif
             @endcan
         </x-slot:aksi>
@@ -32,7 +32,7 @@
             <h2 class="text-lg font-semibold text-slate-900">Data Pinjaman {{ $kelompok->nama_kelompok }}</h2>
 
             <form method="GET">
-                <select name="status" onchange="this.form.submit()" class="input-field w-56 py-2 text-sm">
+                <select name="status" onchange="this.form.submit()" class="input-field w-44 py-2 text-sm">
                     <option value="">Semua Status</option>
                     @foreach (\App\Models\Pinjaman::LABEL_STATUS as $nilai => $label)
                         <option value="{{ $nilai }}" @selected(($status ?? request('status')) === $nilai)>{{ $label }}</option>
